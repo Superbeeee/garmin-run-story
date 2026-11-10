@@ -137,6 +137,8 @@ onMounted(async () => {
     // 直接開網址（例如重新整理）也確保已加入
     if (g.status !== 'finished') await gapi.join(g.code)
     load.value = 'ready'
+    // 先顯示剛抓到的狀態：Realtime 連不上（例如場地網路擋 WebSocket）時畫面才不會一片空白
+    onState(g)
     unwatch = gapi.watch(props.id, { state: onState })
   } catch (e) {
     err.value = e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network

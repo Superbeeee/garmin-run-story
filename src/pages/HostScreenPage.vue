@@ -89,6 +89,10 @@ function onState(g: GameState) {
   if (g.status !== 'reveal') marks.value = new Map()
 }
 
+/** 收到不在名單上的 id 時，最多隔這麼久補抓一次名單 */
+const UNKNOWN_REFRESH_MS = 2000
+let unknownRefreshAt = -Infinity
+
 let offs: (() => void)[] = []
 const bgm = useBgm('quiz')
 
@@ -106,6 +110,9 @@ onMounted(async () => {
     }
     offset.value = off
     load.value = 'ready'
+    // 先顯示剛抓到的狀態與名單：Realtime 連不上時畫面才不會一片空白
+    await refreshPlayers()
+    onState(g)
     offs = [
       gapi.watch(props.id, { state: onState, players: refreshPlayers }),
       gapi.watchMoves(props.id, {
@@ -113,8 +120,13 @@ onMounted(async () => {
           // 截止後位置就定下來（手機也不能再動）；只補上還不知道位置的人（例如主持畫面剛重新整理）
           if (locked() && positions.has(p)) return
           positions.set(p, { x: pos.x, y: pos.y ?? positions.get(p)?.y })
-          // 還不在清單上的人（剛加入）補抓一次
-          if (!players.value.some((pl) => pl.id === p)) refreshPlayers()
+          // 還不在清單上的人（剛加入）補抓名單。位置頻道任何人都能送，
+          // 造型不合法的人也永遠不會出現在清單上，所以要節流，不能每則訊息都查一次資料庫
+          const now = performance.now()
+          if (!players.value.some((pl) => pl.id === p) && now - unknownRefreshAt > UNKNOWN_REFRESH_MS) {
+            unknownRefreshAt = now
+            refreshPlayers()
+          }
         },
         // 作答中與公布時是純展示，不播跳躍與表情
         action: (p, a) => game.value?.status === 'waiting' && arena.value?.act(p, a),
@@ -138,6 +150,9 @@ async function run(action: 'next' | 'reveal' | 'finish') {
   err.value = ''
   try {
     await gapi[action](props.id)
+    // 平常由 Realtime 推送新狀態；連不上時靠這裡補抓，主持人的操作才會反映在畫面上
+    const g = await gapi.getGame(props.id).catch(() => null)
+    if (g) onState(g)
   } catch (e) {
     err.value = message(e)
   } finally {
