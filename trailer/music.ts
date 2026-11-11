@@ -14,12 +14,19 @@ const DUR = 60
 export interface MusicCues {
   /** 打字音效的時間點 */
   typeBlips: number[]
+  /** 轉場時的清脆鈴聲（第二版影片用） */
+  chimes?: number[]
 }
 
 export function renderMusic(cues: MusicCues, file: string) {
   const s = createSynth(DUR)
   // 打字音
   cues.typeBlips.forEach((t, i) => s.blip(t, i % 2 ? 988 : 880))
+  // 轉場鈴聲：兩個往上的高音
+  for (const t of cues.chimes ?? []) {
+    s.musicBox(t, freq('G6'), 0.1)
+    s.musicBox(t + 0.08, freq('C7'), 0.1)
+  }
 
   // 5–15：音樂盒（慢），只放前 5 小節
   s.melody(JB_CHORUS.slice(0, 16), 5.2, 0.5, (t, f) => s.musicBox(t, f, 0.22))

@@ -13,6 +13,7 @@
     "test:db": "tsx scripts/test-db.ts",
     "build:favicon": "tsx scripts/build-favicon.ts",
     "trailer": "vite-node trailer/render.ts",
+    "trailer2": "vite-node trailer/render2.ts",
     "recap": "vite-node trailer/recap.ts",
     "recap2": "vite-node trailer/marathon.ts",
     "logo": "tsx brand/logo.ts",
