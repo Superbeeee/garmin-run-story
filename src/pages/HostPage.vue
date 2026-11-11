@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 主持後台：編輯題庫、建立場次（設定代碼）、開啟主持畫面 */
+/** 主持後台：編輯題庫、建立搶答與障礙賽場次（設定代碼）、開啟主持畫面 */
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { DEFAULT_CONFIG } from '../avatar'
@@ -7,6 +7,7 @@ import AvatarPortrait from '../components/AvatarPortrait.vue'
 import { ApiError, ERROR_TEXT, getApi, type Api, type Player } from '../lib/api'
 import { getDrawApi, type DrawApi, type DrawEntry } from '../lib/draw'
 import { getGameApi, type GameApi, type GameState, type Question, type QuestionInput } from '../lib/game'
+import { getRaceApi, type RaceApi, type RaceState } from '../lib/race'
 
 const router = useRouter()
 let gapi: GameApi | null = null
@@ -114,7 +115,8 @@ onMounted(async () => {
     }
     dapi = await getDrawApi()
     api = await getApi()
-    await Promise.all([refresh(), refreshPool(), refreshRegs()])
+    rapi = await getRaceApi()
+    await Promise.all([refresh(), refreshPool(), refreshRegs(), refreshRaces()])
     state.value = 'ready'
   } catch (e) {
     err.value = message(e)
@@ -234,6 +236,51 @@ async function deleteGame(g: GameState) {
   }
 }
 
+// ---------- 障礙賽場次 ----------
+let rapi: RaceApi | null = null
+const races = shallowRef<RaceState[]>([])
+const raceCode = ref('')
+const raceErr = ref('')
+const RACE_STATUS_TEXT: Record<RaceState['status'], string> = { waiting: '等待開始', running: '比賽中', finished: '已結束' }
+/** 進行中的全部列出，已結束的只留最近 5 場 */
+const shownRaces = computed(() => [...races.value.filter((r) => r.status !== 'finished'), ...races.value.filter((r) => r.status === 'finished').slice(0, 5)])
+const confirmRaceDelete = ref<string | null>(null)
+
+async function refreshRaces() {
+  if (rapi) races.value = await rapi.listRaces()
+}
+async function createRace() {
+  if (!rapi) return
+  raceErr.value = ''
+  busy.value = true
+  try {
+    const id = await rapi.createRace(raceCode.value)
+    router.push({ name: 'host-race', params: { id } })
+  } catch (e) {
+    raceErr.value = message(e)
+    busy.value = false
+  }
+}
+/** 刪除已結束的場次；按兩次才刪除 */
+async function deleteRace(r: RaceState) {
+  if (!rapi) return
+  if (confirmRaceDelete.value !== r.id) {
+    confirmRaceDelete.value = r.id
+    setTimeout(() => {
+      if (confirmRaceDelete.value === r.id) confirmRaceDelete.value = null
+    }, 4000)
+    return
+  }
+  confirmRaceDelete.value = null
+  raceErr.value = ''
+  try {
+    await rapi.deleteRace(r.id)
+    races.value = races.value.filter((x) => x.id !== r.id)
+  } catch (e) {
+    raceErr.value = message(e)
+  }
+}
+
 async function createGame() {
   if (!gapi) return
   gameErr.value = ''
@@ -280,6 +327,28 @@ async function createGame() {
             <template v-else>
               <RouterLink class="small" :to="{ name: 'host-game', params: { id: g.id } }">看排名</RouterLink>
               <button class="btn ghost small" type="button" @click="deleteGame(g)">{{ confirmGameDelete === g.id ? '確定刪除？' : '刪除' }}</button>
+            </template>
+          </li>
+        </ul>
+      </section>
+
+      <!-- 障礙賽場次 -->
+      <section class="win box">
+        <span class="win-tag">障礙賽 · 場次</span>
+        <form class="row" novalidate @submit.prevent="createRace">
+          <input v-model="raceCode" class="field code" maxlength="12" autocapitalize="characters" placeholder="代碼，例如 RUN" aria-label="障礙賽代碼" />
+          <button class="btn" type="submit" :disabled="busy">建立場次</button>
+        </form>
+        <p class="hint muted">每一場的賽道都不一樣，同一場所有人的賽道相同。代碼 2～12 個英文字母或數字，不能跟進行中的搶答場次相同。</p>
+        <p class="err" role="alert">{{ raceErr }}</p>
+        <ul v-if="shownRaces.length" class="games">
+          <li v-for="r in shownRaces" :key="r.id">
+            <b class="gcode">{{ r.code }}</b>
+            <span class="muted">{{ RACE_STATUS_TEXT[r.status] }}</span>
+            <RouterLink v-if="r.status !== 'finished'" class="btn ghost small" :to="{ name: 'host-race', params: { id: r.id } }">開啟主持畫面</RouterLink>
+            <template v-else>
+              <RouterLink class="small" :to="{ name: 'host-race', params: { id: r.id } }">看成績</RouterLink>
+              <button class="btn ghost small" type="button" @click="deleteRace(r)">{{ confirmRaceDelete === r.id ? '確定刪除？' : '刪除' }}</button>
             </template>
           </li>
         </ul>

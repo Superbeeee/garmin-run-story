@@ -310,6 +310,53 @@ check('刪除角色後一併移出遊戲紀錄與籤池', (await q('select 1 fro
 await as(carol)
 check('被刪除的人可以用同一個帳號重新報名', !!(await q(`select public.register_player('重新報名', $1) as id`, [avatar])).rows[0].id)
 
+// 障礙賽
+await as(bob)
+await expectError(db, '非主持人不能建立障礙賽', `select public.create_race('RUN')`, [], /forbidden/)
+await as(null)
+await expectError(db, '未登入不能加入障礙賽', `select public.join_race('RUN')`, [], /permission denied/)
+await as(host)
+const raceId = (await q(`select public.create_race(' run ') as id`)).rows[0].id as string
+await expectError(db, '障礙賽代碼不可重複', `select public.create_race('RUN')`, [], /code_taken/)
+await expectError(db, '障礙賽代碼格式', `select public.create_race('a b')`, [], /invalid_code/)
+await as(bob)
+await expectError(db, '找不到障礙賽代碼', `select public.join_race('NOPE')`, [], /game_not_found/)
+check('用代碼加入障礙賽（不分大小寫）', (await q(`select public.join_race('run') as id`)).rows[0].id === raceId)
+await expectError(db, '還沒起跑不能送成績', 'select public.submit_race_result($1, 40000)', [raceId], /invalid_state/)
+await expectError(db, '非主持人不能開始障礙賽', 'select public.start_race($1)', [raceId], /forbidden/)
+await as(host)
+await q('select public.start_race($1)', [raceId])
+const started = (await q('select status, starts_at > now() as later from public.races where id = $1', [raceId])).rows[0]
+check('開始後進入比賽中，起跑時間在幾秒之後', started.status === 'running' && started.later === true)
+await expectError(db, '不能重複開始', 'select public.start_race($1)', [raceId], /invalid_state/)
+await as(bob)
+await expectError(db, '成績不能比實際經過的時間長', 'select public.submit_race_result($1, 40000)', [raceId], /invalid_state/)
+await db.exec('reset role')
+await db.exec(`update public.races set starts_at = now() - interval '60 seconds' where id = '${raceId}'`)
+await as(bob)
+await expectError(db, '成績不能短得不合理', 'select public.submit_race_result($1, 100)', [raceId], /invalid_state/)
+await q('select public.submit_race_result($1, 41234)', [raceId])
+await q('select public.submit_race_result($1, 50000)', [raceId])
+await as(alice)
+await expectError(db, '沒加入不能送成績', 'select public.submit_race_result($1, 45000)', [raceId], /not_joined/)
+await q(`select public.join_race('RUN')`)
+const raceRows = (await q('select * from public.race_results($1)', [raceId])).rows
+check(
+  '成績：完賽的排前面並有名次，只記第一次送出的時間',
+  raceRows.length === 2 && raceRows[0].finish_ms === 41234 && raceRows[0].rank === 1 && raceRows[1].finish_ms === null && raceRows[1].rank === null,
+  JSON.stringify(raceRows.map((r) => [r.name, r.finish_ms, r.rank])),
+)
+await expectError(db, '登入者不能直接改成績', `update public.race_players set finish_ms = 1 where race_id = $1`, [raceId], /permission denied/)
+await as(host)
+await expectError(db, '比賽中的障礙賽不能刪除', 'select public.delete_race($1)', [raceId], /invalid_state/)
+await q('select public.finish_race($1)', [raceId])
+await as(alice)
+await expectError(db, '結束後不能送成績', 'select public.submit_race_result($1, 45000)', [raceId], /invalid_state/)
+await expectError(db, '結束後不能再用代碼加入', `select public.join_race('RUN')`, [], /game_not_found/)
+await as(host)
+await q('select public.delete_race($1)', [raceId])
+check('刪除障礙賽會一併刪除參加者', (await q('select 1 from public.race_players where race_id = $1', [raceId])).rows.length === 0)
+
 // 刪除帳號時連帶刪除角色
 await db.exec('reset role')
 await db.exec(`delete from auth.users where id = '${alice}'`)

@@ -89,8 +89,8 @@ async function signOut() {
       </RouterLink>
       <RouterLink v-else class="win event" to="/play">
         <span class="win-tag">活動專區</span>
-        <span class="event-title">▶ 搶答跑位</span>
-        <span class="event-desc">輸入主持人公布的代碼，用手機移動角色搶答！</span>
+        <span class="event-title">▶ 加入遊戲</span>
+        <span class="event-desc">輸入主持人公布的代碼，用你的角色玩搶答跑位和障礙賽！</span>
       </RouterLink>
 
       <section class="stage" aria-label="所有跑者">

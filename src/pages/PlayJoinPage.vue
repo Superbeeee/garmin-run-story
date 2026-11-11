@@ -1,9 +1,10 @@
 <script setup lang="ts">
-/** 活動專區：輸入主持人公布的代碼加入遊戲 */
+/** 活動專區：輸入主持人公布的代碼加入遊戲（搶答跑位或障礙賽，依代碼自動判斷） */
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, ERROR_TEXT } from '../lib/api'
 import { getGameApi } from '../lib/game'
+import { getRaceApi } from '../lib/race'
 
 const router = useRouter()
 const code = ref('')
@@ -19,8 +20,13 @@ async function join() {
   busy.value = true
   err.value = ''
   try {
-    const id = await (await getGameApi()).join(c)
-    router.push({ name: 'game', params: { id } })
+    // 先找搶答場次，找不到再找障礙賽
+    const quiz = await (await getGameApi()).join(c).catch((e) => {
+      if (e instanceof ApiError && e.code === 'game_not_found') return null
+      throw e
+    })
+    if (quiz) router.push({ name: 'game', params: { id: quiz } })
+    else router.push({ name: 'race', params: { id: await (await getRaceApi()).join(c) } })
   } catch (e) {
     err.value = e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network
     busy.value = false
@@ -31,9 +37,10 @@ async function join() {
 <template>
   <main class="wrap">
     <p class="kicker">★ 活動專區 ★</p>
-    <h1 class="title">搶答跑位</h1>
+    <h1 class="title">加入遊戲</h1>
     <div class="win dialog">
-      <p>主持人出題後，按住方向鍵把角色移到你選的答案區，時間到時站在哪一區就是你的答案。答對越多題分數越高！</p>
+      <p><b>搶答跑位</b>：主持人出題後，按住方向鍵把角色移到你選的答案區，時間到時站在哪一區就是你的答案。</p>
+      <p><b>障礙賽</b>：角色會自動往前跑，點螢幕跳過障礙，撞到會跌倒停一下。越貼近障礙起跳，落地後加速越多，最快到終點的人獲勝！</p>
     </div>
     <form class="win panel" novalidate @submit.prevent="join">
       <label for="code">▶ 遊戲代碼</label>
@@ -80,6 +87,13 @@ async function join() {
 }
 .dialog p {
   margin: 0;
+}
+.dialog p + p {
+  margin-top: 10px;
+}
+.dialog b {
+  font-weight: normal;
+  color: var(--gold-lo);
 }
 .panel {
   margin-top: 22px;
