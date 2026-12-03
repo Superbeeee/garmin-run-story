@@ -68,7 +68,8 @@ begin
 end;
 $$;
 
--- 送出完賽時間（手機計時）。只記第一次；不能比伺服器上實際經過的時間多太多，也不能短得不合理。
+-- 送出完賽時間（手機計時）。只記第一次；不能比伺服器上實際經過的時間多太多，
+-- 也不能比全程加速還快（前端 race.ts 的 MIN_FINISH_MS 約 28.8 秒，這裡取 28000）。
 create or replace function public.submit_race_result(p_race uuid, p_ms integer)
 returns void
 language plpgsql
@@ -84,7 +85,7 @@ begin
   if r.id is null or r.status <> 'running' or r.starts_at is null then
     raise exception 'invalid_state' using errcode = 'P0001';
   end if;
-  if p_ms < 5000 or p_ms > extract(epoch from (now() - r.starts_at)) * 1000 + 3000 then
+  if p_ms < 28000 or p_ms > extract(epoch from (now() - r.starts_at)) * 1000 + 3000 then
     raise exception 'invalid_state' using errcode = 'P0001';
   end if;
   if not exists (select 1 from public.race_players rp where rp.race_id = p_race and rp.player_id = v_player) then
@@ -132,6 +133,37 @@ begin
     raise exception 'code_taken' using errcode = 'P0001';
   end if;
   insert into public.races (code) values (v_code) returning id into v_id;
+  return v_id;
+exception
+  when unique_violation then
+    raise exception 'code_taken' using errcode = 'P0001';
+end;
+$$;
+
+-- 搶答場次也不能跟進行中的障礙賽撞號（同一個代碼欄位），其餘與 quiz_game 的版本相同
+create or replace function public.create_game(p_code text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_code text := upper(btrim(p_code));
+  v_ids uuid[];
+  v_id uuid;
+begin
+  perform public.require_admin();
+  if v_code !~ '^[A-Z0-9]{2,12}$' then
+    raise exception 'invalid_code' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.races r where r.code = v_code and r.status <> 'finished') then
+    raise exception 'code_taken' using errcode = 'P0001';
+  end if;
+  select array_agg(q.id order by q.position, q.created_at) into v_ids from public.quiz_questions q;
+  if v_ids is null then
+    raise exception 'no_questions' using errcode = 'P0001';
+  end if;
+  insert into public.games (code, question_ids) values (v_code, v_ids) returning id into v_id;
   return v_id;
 exception
   when unique_violation then

@@ -207,6 +207,9 @@ export function createMockGameApi(): GameApi {
       if (!questions.length) throw new ApiError('no_questions')
       const games = loadGames()
       if (games.list.some((g) => g.code === c && g.status !== 'finished')) throw new ApiError('code_taken')
+      // 玩家用同一個欄位輸入代碼，不能跟進行中的障礙賽撞號
+      const races = readJson<{ list: { code: string; status: string }[] }>('xmas-runner:mock-race:races')?.list ?? []
+      if (races.some((r) => r.code === c && r.status !== 'finished')) throw new ApiError('code_taken')
       const g: GameRow = {
         id: crypto.randomUUID(),
         code: c,

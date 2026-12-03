@@ -106,7 +106,12 @@ async function run(action: 'start' | 'finish') {
 let endTimer = 0
 watch([doneCount, () => race.value?.status], ([done, status]) => {
   clearTimeout(endTimer)
-  if (status === 'running' && players.value.length > 0 && done === players.value.length) endTimer = window.setTimeout(() => run('finish'), 3500)
+  if (status !== 'running' || players.value.length === 0 || done !== players.value.length) return
+  endTimer = window.setTimeout(async () => {
+    // 等待的這幾秒可能有人剛加入：重抓一次名單，確定真的都跑完才結束
+    await refreshPlayers()
+    if (race.value?.status === 'running' && players.value.every((p) => p.ms !== null)) run('finish')
+  }, 3500)
 })
 onBeforeUnmount(() => clearTimeout(endTimer))
 

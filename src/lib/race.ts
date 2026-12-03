@@ -49,6 +49,11 @@ const BOOST_NEAR = 10
 const BOOST_FAR = 36
 const BOOST = 0.3
 const BOOST_MS = 700
+/**
+ * 合理的最短完賽時間：就算全程都在加速也要這麼久（約 28.8 秒）。
+ * 資料庫 submit_race_result 用同一個下限（28000），改規則時兩邊一起改。
+ */
+export const MIN_FINISH_MS = Math.floor(LENGTH / (SPEED * (1 + BOOST)))
 
 export type ObstacleKind = 'cone' | 'hurdle' | 'puddle'
 export interface Obstacle {

@@ -246,8 +246,14 @@ const RACE_STATUS_TEXT: Record<RaceState['status'], string> = { waiting: '等待
 const shownRaces = computed(() => [...races.value.filter((r) => r.status !== 'finished'), ...races.value.filter((r) => r.status === 'finished').slice(0, 5)])
 const confirmRaceDelete = ref<string | null>(null)
 
+/** 障礙賽讀不到（例如資料表還沒建）只影響這一區，不擋住搶答與抽獎 */
 async function refreshRaces() {
-  if (rapi) races.value = await rapi.listRaces()
+  if (!rapi) return
+  try {
+    races.value = await rapi.listRaces()
+  } catch (e) {
+    raceErr.value = message(e)
+  }
 }
 async function createRace() {
   if (!rapi) return

@@ -7,7 +7,7 @@
  */
 import { ApiError } from './api'
 import { mockMyPlayer, mockPlayers } from './api-mock'
-import type { RaceApi, RaceResult, RaceState } from './race'
+import { MIN_FINISH_MS, type RaceApi, type RaceResult, type RaceState } from './race'
 import { readJson, removeKey, writeJson } from './storage'
 
 const PREFIX = 'xmas-runner:mock-race:'
@@ -107,7 +107,7 @@ export function createMockRaceApi(): RaceApi {
       const player = me()
       const r = loadRaces().list.find((x) => x.id === id)
       if (!r || r.status !== 'running' || r.startsAt === null) throw new ApiError('invalid_state')
-      if (ms < 5000 || ms > Date.now() - r.startsAt + 3000) throw new ApiError('invalid_state')
+      if (ms < MIN_FINISH_MS || ms > Date.now() - r.startsAt + 3000) throw new ApiError('invalid_state')
       const key = entryKey(id, player.id)
       const e = readJson<Entry>(key)
       if (!e) throw new ApiError('not_joined')
@@ -149,6 +149,9 @@ export function createMockRaceApi(): RaceApi {
       if (!/^[A-Z0-9]{2,12}$/.test(c)) throw new ApiError('invalid_code')
       const races = loadRaces()
       if (races.list.some((r) => r.code === c && r.status !== 'finished')) throw new ApiError('code_taken')
+      // 玩家用同一個欄位輸入代碼，不能跟進行中的搶答場次撞號
+      const games = readJson<{ list: { code: string; status: string }[] }>('xmas-runner:mock-game:games')?.list ?? []
+      if (games.some((g) => g.code === c && g.status !== 'finished')) throw new ApiError('code_taken')
       const r: RaceState = { id: crypto.randomUUID(), code: c, status: 'waiting', seed: Math.floor(Math.random() * 2147483647), startsAt: null, createdAt: new Date().toISOString() }
       races.list.push(r)
       races.v++

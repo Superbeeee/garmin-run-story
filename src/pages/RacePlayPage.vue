@@ -76,8 +76,22 @@ function ensureSim(r: RaceState) {
     sim.finishMs = savedMs
     return
   }
-  const saved = readJson<{ key: string; d: number; hits: number }>(SAVE_KEY, session)
-  if (saved?.key === key) sim.restore(saved.d, saved.hits)
+  const saved = readJson<{ key: string; d: number; hits: number; ms?: number }>(SAVE_KEY, session)
+  if (saved?.key !== key) return
+  if (typeof saved.ms === 'number') {
+    // 已經跑完但成績沒送出去（例如斷線後重新整理）：用當時量到的時間重送，不重跑
+    sim.d = LENGTH
+    sim.hits = saved.hits
+    sim.finishMs = saved.ms
+    finishMs.value = saved.ms
+    submit(saved.ms)
+    return
+  }
+  sim.restore(saved.d, saved.hits)
+}
+/** 存下目前進度，重新整理頁面後可以接著跑 */
+function saveProgress() {
+  if (sim) writeJson(SAVE_KEY, { key: simKey, d: sim.d, hits: sim.hits, ms: sim.finishMs ?? undefined }, session)
 }
 
 function onState(r: RaceState) {
@@ -109,6 +123,8 @@ onMounted(async () => {
       finishMs.value = savedMs
     }
     load.value = 'ready'
+    // 先用剛讀到的狀態顯示，不必等 Realtime 連上（連不上時也不會一直空白）
+    onState(r)
     unwatch = rapi.watch(props.id, { state: onState })
   } catch (e) {
     err.value = e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network
@@ -131,7 +147,8 @@ function jump() {
   if (!sim || !mine || !rapi || race.value?.status === 'finished') return
   if (!sim.jump(clock(performance.now()))) return
   actor.jump()
-  rapi.sendJump(props.id, mine.id)
+  // 等待時的練習跳只在自己手機上，不送出：避免大家狂點時塞爆 Realtime 的訊息量
+  if (race.value?.status === 'running') rapi.sendJump(props.id, mine.id)
 }
 
 // 送出成績；斷線就隔一下重送
@@ -175,6 +192,7 @@ useRafLoop((now, dt) => {
       actor.emote(HAPPY, now)
       actor.jump()
       lastSentAt = 0
+      saveProgress()
       submit(sim.finishMs)
     }
   }
@@ -188,7 +206,7 @@ useRafLoop((now, dt) => {
   if (running && t > 0 && rapi && now - lastSentAt > (sim.finishMs === null ? SEND_MS : HEARTBEAT_MS)) {
     lastSentAt = now
     rapi.sendPos(props.id, mine.id, sim.d, sim.hits, stumbling)
-    writeJson(SAVE_KEY, { key: simKey, d: sim.d, hits: sim.hits }, session)
+    saveProgress()
   }
 
   // ---------- 畫面上的數字 ----------

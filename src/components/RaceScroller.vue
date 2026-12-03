@@ -86,11 +86,18 @@ watch(
   { immediate: true },
 )
 
+/** 不在名單上的人上次要求重抓名單的時間 */
+const askedAt = new Map<string, number>()
 /** 手機回報的位置 */
 function report(playerId: string, d: number, hits: number, stumbling: boolean) {
-  const s = runners.find((x) => x.player.id === playerId)
-  if (!s) return emit('unknown')
   const now = performance.now()
+  const s = runners.find((x) => x.player.id === playerId)
+  if (!s) {
+    // 同一個人每 5 秒最多要求重抓一次名單（不在名單上的人會一直回報，不能每次都重抓）
+    if (now - (askedAt.get(playerId) ?? -Infinity) < 5000) return
+    askedAt.set(playerId, now)
+    return emit('unknown')
+  }
   if (hits > s.hits) {
     // 剛撞到：把離他最近的障礙畫成倒下
     let best = -1
