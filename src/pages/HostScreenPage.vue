@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import LeaderBoard from '../components/LeaderBoard.vue'
 import QuizArena from '../components/QuizArena.vue'
 import { useCountdown } from '../composables/useCountdown'
+import { useBgm } from '../composables/useBgm'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT } from '../lib/api'
 import { getGameApi, isPractice, questionLabel, scoredTotal, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
@@ -87,6 +88,8 @@ function onState(g: GameState) {
 }
 
 let offs: (() => void)[] = []
+const bgm = useBgm('quiz')
+
 onMounted(async () => {
   try {
     gapi = await getGameApi()
@@ -223,6 +226,7 @@ function fullscreen() {
         <button v-if="game.status === 'waiting' || game.status === 'reveal'" class="btn" type="button" :disabled="busy" @click="run('next')">{{ nextLabel }}</button>
         <button v-if="game.status === 'question'" class="btn" type="button" :disabled="busy" @click="run('reveal')">提早公布答案</button>
         <button class="btn ghost" type="button" @click="fullscreen">全螢幕</button>
+        <button class="btn ghost" type="button" :aria-pressed="bgm.on.value" @click="bgm.toggle">{{ bgm.on.value ? '♪ 音樂：開' : '♪ 音樂：關' }}</button>
         <button v-if="game.status !== 'finished'" class="btn ghost" type="button" :disabled="busy" @click="run('finish')">結束遊戲</button>
         <RouterLink class="back" to="/host">← 主持後台</RouterLink>
       </nav>
