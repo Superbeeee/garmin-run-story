@@ -32,10 +32,11 @@ interface GameRow {
   q_ends_at: string | null
   q_answer: number | null
   q_points: number | null
+  q_explanation: string | null
   total_points: number
   created_at: string
 }
-const GAME_COLS = 'id, code, status, question_ids, practice_count, q_index, q_prompt, q_choices, q_ends_at, q_answer, q_points, total_points, created_at'
+const GAME_COLS = 'id, code, status, question_ids, practice_count, q_index, q_prompt, q_choices, q_ends_at, q_answer, q_points, q_explanation, total_points, created_at'
 
 function toGame(r: GameRow): GameState {
   return {
@@ -50,6 +51,7 @@ function toGame(r: GameRow): GameState {
     endsAt: r.q_ends_at ? Date.parse(r.q_ends_at) : null,
     answer: r.q_answer,
     qPoints: r.q_points ?? null,
+    explanation: r.q_explanation ?? null,
     totalPoints: r.total_points ?? 0,
     createdAt: r.created_at,
   }
@@ -161,12 +163,12 @@ export function createSupabaseGameApi(): GameApi {
     },
 
     async listQuestions() {
-      const { data, error } = await sb.from('quiz_questions').select('id, position, prompt, choices, answer, seconds, practice, points').order('practice', { ascending: false }).order('position').order('created_at').returns<Question[]>()
+      const { data, error } = await sb.from('quiz_questions').select('id, position, prompt, choices, answer, seconds, practice, points, explanation').order('practice', { ascending: false }).order('position').order('created_at').returns<Question[]>()
       if (error) throw toApiError(error)
       return data
     },
     async saveQuestion(q) {
-      const row = { position: q.position, prompt: q.prompt, choices: q.choices, answer: q.answer, seconds: q.seconds, practice: q.practice, points: q.points }
+      const row = { position: q.position, prompt: q.prompt, choices: q.choices, answer: q.answer, seconds: q.seconds, practice: q.practice, points: q.points, explanation: q.explanation?.trim() || null }
       const { error } = q.id ? await sb.from('quiz_questions').update(row).eq('id', q.id) : await sb.from('quiz_questions').insert(row)
       if (error) throw toApiError(error)
     },

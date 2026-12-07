@@ -140,6 +140,7 @@ interface Draft {
   seconds: number
   practice: boolean
   points: number
+  explanation: string
 }
 const editing = ref<Draft | null>(null)
 const formErr = ref('')
@@ -147,11 +148,11 @@ const busy = ref(false)
 
 function blank(): Draft {
   const last = questions.value.at(-1)
-  return { position: (last?.position ?? 0) + 1, kind: 'tf', prompt: '', choices: [...TRUE_FALSE], answer: 0, seconds: 15, practice: false, points: 1 }
+  return { position: (last?.position ?? 0) + 1, kind: 'tf', prompt: '', choices: [...TRUE_FALSE], answer: 0, seconds: 15, practice: false, points: 1, explanation: '' }
 }
 function edit(q: Question) {
   const tf = q.choices.length === 2 && q.choices.every((c, i) => c === TRUE_FALSE[i])
-  editing.value = { ...q, kind: tf ? 'tf' : 'choice', choices: [...q.choices] }
+  editing.value = { ...q, kind: tf ? 'tf' : 'choice', choices: [...q.choices], explanation: q.explanation ?? '' }
   formErr.value = ''
 }
 function startNew() {
@@ -176,7 +177,7 @@ async function save() {
   if (!d.prompt.trim()) return void (formErr.value = '請輸入題目。')
   if (choices.some((c) => !c)) return void (formErr.value = '選項不能空白。')
   if (choices.some((c) => c.length > 40)) return void (formErr.value = '每個選項最多 40 個字。')
-  const q: QuestionInput = { id: d.id, position: d.position, prompt: d.prompt.trim(), choices, answer: d.answer, seconds: d.seconds, practice: d.practice, points: d.points }
+  const q: QuestionInput = { id: d.id, position: d.position, prompt: d.prompt.trim(), choices, answer: d.answer, seconds: d.seconds, practice: d.practice, points: d.points, explanation: d.explanation.trim() || null }
   busy.value = true
   try {
     await gapi.saveQuestion(q)
@@ -420,6 +421,7 @@ async function createGame() {
             <span>難度</span>
             <button v-for="(lv, i) in LEVELS" :key="lv" type="button" class="btn small" :class="{ ghost: editing.points !== i + 1 }" @click="editing.points = i + 1">{{ lv }}・{{ i + 1 }} 分</button>
           </div>
+          <label>解析（選填，公布答案時顯示）<textarea v-model="editing.explanation" class="field" rows="2" maxlength="200"></textarea></label>
           <label class="inline">作答秒數<input v-model.number="editing.seconds" class="field sec" type="number" min="5" max="120" /></label>
           <p class="err" role="alert">{{ formErr }}</p>
           <div class="row">

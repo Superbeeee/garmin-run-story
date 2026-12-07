@@ -321,6 +321,8 @@ const result = computed(() => {
           </template>
         </p>
 
+        <p v-if="game.status === 'reveal' && game.explanation" class="explain">{{ game.explanation }}</p>
+
         <div class="pad" @contextmenu.prevent>
           <button
             v-for="b in PAD"
@@ -412,6 +414,13 @@ const result = computed(() => {
     0 0 0 4px var(--gold-border),
     0 0 0 6px var(--outline),
     0 12px 28px -6px rgba(10, 16, 26, 0.45);
+}
+.explain {
+  margin: -4px 0 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
 }
 .status-line {
   min-height: 1.6em;

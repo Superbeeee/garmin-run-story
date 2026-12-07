@@ -23,6 +23,8 @@ export interface GameState {
   endsAt: number | null
   /** 公布後才有 */
   answer: number | null
+  /** 公布後才有：這題的解析 */
+  explanation: string | null
   /** 目前這題答對得幾分 */
   qPoints: number | null
   /** 正式題的總分（排名的滿分） */
@@ -41,6 +43,8 @@ export interface Question {
   practice: boolean
   /** 答對得幾分（依難度 1～5） */
   points: number
+  /** 公布答案時顯示的解析（選填） */
+  explanation: string | null
 }
 export type QuestionInput = Omit<Question, 'id'> & { id?: string }
 

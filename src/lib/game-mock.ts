@@ -18,7 +18,8 @@ const joinedKey = (gameId: string, playerId: string) => `${PREFIX}joined:${gameI
 const answerKey = (gameId: string, playerId: string) => `${PREFIX}answer:${gameId}:${playerId}`
 const CHANNEL = 'xmas-runner:mock-game'
 
-interface GameRow extends Omit<GameState, 'qTotal' | 'practiceCount' | 'qPoints' | 'totalPoints'> {
+interface GameRow extends Omit<GameState, 'qTotal' | 'practiceCount' | 'qPoints' | 'totalPoints' | 'explanation'> {
+  explanation?: string | null
   /** 舊的模擬資料沒有這幾個欄位 */
   practiceCount?: number
   qPoints?: number | null
@@ -36,7 +37,7 @@ type Msg =
   | { type: 'act'; id: string; p: string; a: GameAction }
 
 const loadGames = () => readJson<{ v: number; list: GameRow[] }>(GAMES) ?? { v: 0, list: [] }
-const loadQuestions = () => (readJson<Question[]>(QUESTIONS) ?? []).map((q) => ({ ...q, practice: !!q.practice, points: q.points ?? 1 }))
+const loadQuestions = () => (readJson<Question[]>(QUESTIONS) ?? []).map((q) => ({ ...q, practice: !!q.practice, points: q.points ?? 1, explanation: q.explanation ?? null }))
 /** 出題順序：練習題在前，再依 position */
 const byOrder = (a: Question, b: Question) => Number(b.practice) - Number(a.practice) || a.position - b.position
 const delay = () => new Promise((r) => setTimeout(r, 120))
@@ -45,6 +46,7 @@ const toState = ({ questionIds, revealed: _, practiceCount, qPoints, totalPoints
   qTotal: questionIds.length,
   practiceCount: practiceCount ?? 0,
   qPoints: qPoints ?? null,
+  explanation: g.explanation ?? null,
   totalPoints: totalPoints ?? questionIds.length - (practiceCount ?? 0),
 })
 
@@ -255,7 +257,7 @@ export function createMockGameApi(): GameApi {
         }
         const q = questions.find((x) => x.id === g.questionIds[g.qIndex + 1])
         if (!q) throw new ApiError('question_missing')
-        Object.assign(g, { status: 'question', qIndex: g.qIndex + 1, prompt: q.prompt, choices: q.choices, endsAt: Date.now() + q.seconds * 1000, answer: null, qPoints: q.points })
+        Object.assign(g, { status: 'question', qIndex: g.qIndex + 1, prompt: q.prompt, choices: q.choices, endsAt: Date.now() + q.seconds * 1000, answer: null, qPoints: q.points, explanation: null })
       })
     },
     async reveal(id) {
@@ -265,7 +267,7 @@ export function createMockGameApi(): GameApi {
         if (!q) throw new ApiError('question_missing')
         const now = Date.now()
         g.revealed[g.qIndex] = { answer: q.answer, at: now, points: g.qPoints ?? q.points }
-        Object.assign(g, { status: 'reveal', answer: q.answer, endsAt: Math.min(g.endsAt ?? now, now) })
+        Object.assign(g, { status: 'reveal', answer: q.answer, explanation: q.explanation?.trim() || null, endsAt: Math.min(g.endsAt ?? now, now) })
       })
     },
     async finish(id) {

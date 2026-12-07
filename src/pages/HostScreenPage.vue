@@ -213,6 +213,7 @@ function fullscreen() {
               正確答案：<b>{{ 'ABCD'[game.answer] }}. {{ game.choices[game.answer] }}</b>
               <span v-if="marks.size" class="muted-on-dark">（答對 {{ correctCount }} / {{ marks.size }} 人{{ isPractice(game) ? '，練習題不計分' : '' }}）</span>
             </p>
+            <p class="explain" :class="{ off: !game.explanation }">{{ game.explanation || '　' }}</p>
             <LeaderBoard v-if="isPractice(game)" :rows="practiceRows" :marks="marks" plain :cols="boardCols" class="mini" />
             <LeaderBoard v-else :rows="board" :marks="marks" :cols="boardCols" class="mini" />
           </div>
@@ -331,7 +332,7 @@ function fullscreen() {
 .arena {
   /* 依螢幕高度限制寬度，讓題目、場地、公布時的名單（約 330px）與主持按鈕同時在畫面內；
      名單的空間一直留著，公布時畫面才不會跳動 */
-  width: min(100%, calc((100vh - 670px) * 384 / 216));
+  width: min(100%, calc((100vh - 730px) * 384 / 216));
   margin: 0 auto;
   border-radius: 2px;
   box-shadow:
@@ -340,7 +341,7 @@ function fullscreen() {
     0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .screen:fullscreen .arena {
-  width: min(100%, calc((100vh - 590px) * 384 / 216));
+  width: min(100%, calc((100vh - 650px) * 384 / 216));
 }
 .reveal {
   display: grid;
@@ -351,6 +352,19 @@ function fullscreen() {
   margin: 0;
   font-size: 22px;
   text-align: center;
+}
+.reveal p.explain {
+  /* 固定兩行高：有沒有解析、解析長短，名單的位置都一樣 */
+  height: 2.9em;
+  overflow: hidden;
+  margin: -4px auto 0;
+  max-width: 60em;
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--muted-on-dark, #c9d3dd);
+}
+.reveal p.explain.off {
+  visibility: hidden;
 }
 .reveal b {
   font-weight: normal;
