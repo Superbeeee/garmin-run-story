@@ -3,15 +3,25 @@
 import type { LeaderRow } from '../lib/game'
 import AvatarPortrait from './AvatarPortrait.vue'
 
-defineProps<{ rows: LeaderRow[]; meId?: string; total?: number }>()
+/**
+ * marks：這一題每個人答對（true）或答錯（false），主持畫面公布答案時顯示
+ * cols：分幾欄（主持畫面人多時用），名次由上而下、再換下一欄
+ */
+const props = defineProps<{ rows: LeaderRow[]; meId?: string; total?: number; marks?: Map<string, boolean>; cols?: number }>()
+const multi = () => (props.cols ?? 1) > 1
 </script>
 
 <template>
-  <ol class="board">
+  <ol
+    class="board"
+    :class="{ multi: multi() }"
+    :style="multi() ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(rows.length / cols!)}, auto)` } : undefined"
+  >
     <li v-for="r in rows" :key="r.id" class="win" :class="[`r${r.rank}`, { me: r.id === meId }]">
       <span class="rank">{{ r.rank }}</span>
       <AvatarPortrait :config="r.avatar" :label="r.name" />
       <b class="name">{{ r.name }}<span v-if="r.id === meId" class="you">（你）</span></b>
+      <span v-if="marks?.has(r.id)" class="mark" :class="marks.get(r.id) ? 'ok' : 'ng'" :aria-label="marks.get(r.id) ? '這題答對' : '這題答錯'">{{ marks.get(r.id) ? '○' : '✕' }}</span>
       <span class="score">{{ r.score }}<small v-if="total"> / {{ total }}</small></span>
     </li>
   </ol>
@@ -31,6 +41,38 @@ defineProps<{ rows: LeaderRow[]; meId?: string; total?: number }>()
   gap: 12px;
   padding: 8px 16px;
   min-width: 0;
+}
+.board.multi {
+  grid-auto-flow: column;
+  gap: 6px 12px;
+}
+.board.multi li {
+  padding: 2px 10px;
+  gap: 8px;
+}
+.board.multi canvas {
+  width: 20px;
+  height: 31px;
+}
+.board.multi .rank {
+  font-size: 16px;
+}
+.board.multi .name {
+  font-size: 14px;
+}
+.board.multi .score {
+  font-size: 16px;
+}
+.mark {
+  flex: none;
+  font-size: 18px;
+  line-height: 1;
+}
+.mark.ok {
+  color: #2f9e5b;
+}
+.mark.ng {
+  color: #c93b4b;
 }
 .board li.me {
   box-shadow:

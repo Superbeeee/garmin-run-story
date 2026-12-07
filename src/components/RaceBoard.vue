@@ -3,11 +3,13 @@
 import { formatMs, type RaceResult } from '../lib/race'
 import AvatarPortrait from './AvatarPortrait.vue'
 
-defineProps<{ rows: RaceResult[]; meId?: string }>()
+/** cols：分幾欄（主持畫面人多時用），名次由上而下、再換下一欄 */
+const props = defineProps<{ rows: RaceResult[]; meId?: string; cols?: number }>()
+const perCol = () => Math.ceil(props.rows.length / (props.cols ?? 1))
 </script>
 
 <template>
-  <ol class="board">
+  <ol class="board" :class="{ multi: (cols ?? 1) > 1 }" :style="(cols ?? 1) > 1 ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${perCol()}, auto)` } : undefined">
     <li v-for="r in rows" :key="r.id" class="win" :class="[r.rank ? `r${r.rank}` : 'dnf', { me: r.id === meId }]">
       <span class="rank">{{ r.rank ?? '—' }}</span>
       <AvatarPortrait :config="r.avatar" :label="r.name" />
@@ -31,6 +33,24 @@ defineProps<{ rows: RaceResult[]; meId?: string }>()
   gap: 12px;
   padding: 8px 16px;
   min-width: 0;
+}
+.board.multi {
+  grid-auto-flow: column;
+  gap: 8px 16px;
+}
+.board.multi li {
+  padding: 3px 12px;
+  gap: 10px;
+}
+.board.multi canvas {
+  width: 22px;
+  height: 34px;
+}
+.board.multi .rank {
+  font-size: 18px;
+}
+.board.multi .time {
+  font-size: 17px;
 }
 .board li.me {
   box-shadow:

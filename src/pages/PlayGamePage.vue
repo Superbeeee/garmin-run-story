@@ -158,7 +158,10 @@ function setPos(nx: number, ny: number) {
 useRafLoop((now, dt) => {
   const mine = me.value
   if (!mine || !gapi) return
-  if (held.size) {
+  // 時間到與公布答案時站定不動，大螢幕上看到的就是截止時的選擇
+  const g = game.value
+  const frozen = g?.status === 'reveal' || (g?.status === 'question' && g.endsAt !== null && g.endsAt <= Date.now() + offset.value)
+  if (held.size && !frozen) {
     let hx = 0
     let hy = 0
     for (const [dx, dy] of held.values()) {

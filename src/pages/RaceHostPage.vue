@@ -25,7 +25,6 @@ const offset = ref(0)
 const busy = ref(false)
 const scroller = ref<InstanceType<typeof RaceScroller>>()
 const standings = shallowRef<{ id: string; name: string; done: boolean }[]>([])
-const joinUrl = computed(() => `${location.host}/play`)
 const doneCount = computed(() => players.value.filter((p) => p.ms !== null).length)
 
 const message = (e: unknown) => (e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network)
@@ -135,7 +134,7 @@ function fullscreen() {
       <section ref="stageEl" class="screen">
         <header class="top">
           <div class="join">
-            <span class="muted-on-dark">手機登入 {{ joinUrl }} → 活動專區，輸入代碼</span>
+            <span class="muted-on-dark">手機到活動專區，輸入代碼</span>
             <b class="code">{{ race.code }}</b>
           </div>
           <div class="count"><b>{{ players.length }}</b> 人加入</div>
@@ -144,7 +143,8 @@ function fullscreen() {
         <!-- 成績 -->
         <div v-if="race.status === 'finished'" class="final">
           <h1 class="title">障礙賽成績</h1>
-          <RaceBoard :rows="players.slice(0, 10)" class="board" />
+          <!-- 所有參加者都列出來；超過 10 人分兩欄、超過 30 人分三欄，一個螢幕放得下 -->
+          <RaceBoard :rows="players" :cols="players.length > 30 ? 3 : players.length > 10 ? 2 : 1" class="board" :class="{ wide: players.length > 10 }" />
           <p v-if="!players.length" class="note">沒有人參加。</p>
         </div>
 
@@ -321,6 +321,9 @@ function fullscreen() {
   max-width: 720px;
   margin: 12px auto 0;
   color: var(--ink);
+}
+.final:has(.wide) {
+  max-width: 1100px;
 }
 .final .title {
   text-align: center;

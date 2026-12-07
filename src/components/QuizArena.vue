@@ -21,6 +21,8 @@ const props = defineProps<{
   showNames?: boolean
   /** 名字字級（場地像素）；投影時放大 */
   nameSize?: number
+  /** 不顯示角色（作答中不讓大家在大螢幕上互看位置）；角色仍會就位，取消時直接出現在最後的位置 */
+  hidden?: boolean
 }>()
 
 const W = 384
@@ -147,12 +149,12 @@ useRafLoop((now, dt) => {
     const pos = props.positions.get(s.player.id)
     const dx = (pos === undefined ? s.x : toPx(pos.x)) - s.x
     const dy = (pos === undefined ? s.y : toPy(s.player.id, pos)) - s.y
-    // 往目標直線移動，每幀最多 MAX_SPEED * dt
+    // 往目標直線移動，每幀最多 MAX_SPEED * dt；隱藏中直接就位
     const dist = Math.hypot(dx, dy)
-    const k = dist > 0 ? Math.min(1, (MAX_SPEED * dt) / dist) : 0
+    const k = props.hidden ? 1 : dist > 0 ? Math.min(1, (MAX_SPEED * dt) / dist) : 0
     s.x += dx * k
     s.y += dy * k
-    const moving = dist > 0.5
+    const moving = !props.hidden && dist > 0.5
     if (Math.abs(dx) > 0.5) s.dir = Math.sign(dx)
     const mode = moving ? 'run' : 'idle'
     if (s.actor.mode !== mode) s.actor.setMode(mode)
@@ -161,7 +163,7 @@ useRafLoop((now, dt) => {
 
   drawCrowdTrack(ctx, W, H, TRACK_TOP)
   drawZones(ctx)
-  const order = sprites.filter((s) => s.ready).sort((a, b) => a.y - b.y)
+  const order = props.hidden ? [] : sprites.filter((s) => s.ready).sort((a, b) => a.y - b.y)
   for (const s of order) {
     drawAvatar(ctx, s.player.avatar, s.actor.pose(now, s.player.avatar.face), s.x, s.y, { flip: s.dir < 0 })
   }
@@ -173,6 +175,14 @@ useRafLoop((now, dt) => {
   lctx.lineJoin = 'round'
   lctx.lineWidth = Math.max(2, k)
   lctx.strokeStyle = 'rgba(15,21,28,.85)'
+  if (props.hidden) {
+    lctx.font = `${Math.max(14, Math.round(9 * k))}px 'Cubic 11', 'PingFang TC', system-ui, sans-serif`
+    lctx.textBaseline = 'middle'
+    lctx.fillStyle = '#fff'
+    const ty = ((Y_MIN + Y_MAX) / 2) * k
+    lctx.strokeText('大家正在選答案…公布時揭曉站位', (W / 2) * k, ty)
+    lctx.fillText('大家正在選答案…公布時揭曉站位', (W / 2) * k, ty)
+  }
   for (const s of order) {
     const isMe = s.player.id === props.meId
     if (isMe) {
