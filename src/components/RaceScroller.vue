@@ -226,25 +226,37 @@ useRafLoop((now, dt) => {
   lctx.lineJoin = 'round'
   lctx.lineWidth = Math.max(2, k)
   lctx.strokeStyle = 'rgba(15,21,28,.85)'
-  lctx.font = `${Math.max(12, Math.round(6 * k))}px 'Cubic 11', 'PingFang TC', system-ui, sans-serif`
-  lctx.textBaseline = 'top'
-  // 人多時只標出前五名，避免名字疊成一團
-  const named = new Set((runners.length <= 12 ? runners : ranked.slice(0, 5)).map((s) => s.player.id))
+  // 每個人都標名字。人少時寫在腳下；人多時跑道排得很密，改寫在角色右側、腳的高度，
+  // 字級也縮到不超過跑道間距，斜排在起跑線時才不會疊在一起
+  const dense = runners.length > 12
+  const gap = runners.length > 1 ? (Y_MAX - Y_MIN) / (runners.length - 1) : Infinity
+  const size = dense ? Math.max(9, Math.min(6 * k, gap * k * 1.05)) : Math.max(12, 6 * k)
+  lctx.font = `${Math.round(size)}px 'Cubic 11', 'PingFang TC', system-ui, sans-serif`
   const leader = ranked[0]
   for (const s of order) {
-    if (!named.has(s.player.id)) continue
     const sx = s.d - cx + shift(s.y)
     lctx.fillStyle = s === leader && live ? '#ffcd75' : '#fff'
+    let text = s.player.name
+    let x: number
+    let y: number
     if (sx < 6) {
       // 落在畫面外：在左邊標出名字
+      text = `◀ ${text}`
       lctx.textAlign = 'left'
-      lctx.strokeText(`◀ ${s.player.name}`, 3 * k, (s.y - 7) * k)
-      lctx.fillText(`◀ ${s.player.name}`, 3 * k, (s.y - 7) * k)
+      x = 3 * k
+      y = dense ? s.y * k : (s.y - 7) * k
+    } else if (dense) {
+      lctx.textAlign = 'left'
+      x = (sx + 7) * k
+      y = s.y * k
     } else {
       lctx.textAlign = 'center'
-      lctx.strokeText(s.player.name, sx * k, (s.y + 3) * k)
-      lctx.fillText(s.player.name, sx * k, (s.y + 3) * k)
+      x = sx * k
+      y = (s.y + 3) * k
     }
+    lctx.textBaseline = dense ? 'middle' : 'top'
+    lctx.strokeText(text, x, y)
+    lctx.fillText(text, x, y)
   }
 
   // 小地圖：整條賽道與每個人的位置

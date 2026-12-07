@@ -30,10 +30,22 @@ const arena = ref<InstanceType<typeof QuizArena>>()
 const endsAt = computed(() => (game.value?.status === 'question' ? game.value.endsAt : null))
 const left = useCountdown(endsAt, offset)
 const seconds = computed(() => Math.ceil(left.value / 1000))
-const joinUrl = computed(() => `${location.host}/play`)
 
-/** 公布時各區的人數（依畫面上的位置，僅供參考；計分以伺服器為準） */
-const zoneCounts = ref<number[]>([])
+/** 作答時間到了或已公布：位置不再更新 */
+const locked = () => {
+  const g = game.value
+  if (!g) return false
+  if (g.status === 'reveal') return true
+  return g.status === 'question' && g.endsAt !== null && g.endsAt <= Date.now() + offset.value
+}
+
+/** 每題開始時各人的分數；公布後分數有增加就是這題答對（以伺服器計分為準） */
+let scoresBefore = new Map<string, number>()
+/** 這一題每個人答對與否 */
+const marks = shallowRef(new Map<string, boolean>())
+/** 公布時名單放在場地下方：每欄最多 5 人，最多 4 欄，盡量不佔高度 */
+const boardCols = computed(() => Math.min(4, Math.max(1, Math.ceil(board.value.length / 5))))
+const correctCount = computed(() => [...marks.value.values()].filter(Boolean).length)
 
 const message = (e: unknown) => (e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network)
 
@@ -49,17 +61,29 @@ async function refreshBoard() {
 function onState(g: GameState) {
   const prev = game.value
   game.value = g
-  if (g.status !== prev?.status && (g.status === 'reveal' || g.status === 'finished')) {
-    refreshBoard()
-    if (g.status === 'reveal' && g.choices) {
-      const counts = g.choices.map(() => 0)
-      for (const p of players.value) {
-        const pos = positions.get(p.id)
-        if (pos !== undefined) counts[zoneOf(pos.x, g.choices.length)]++
-      }
-      zoneCounts.value = counts
-    }
+  if (g.status === 'question' && (g.status !== prev?.status || g.qIndex !== prev?.qIndex)) {
+    const q = g.qIndex
+    refreshBoard().then(() => {
+      if (game.value?.qIndex === q) scoresBefore = new Map(board.value.map((r) => [r.id, r.score]))
+    })
   }
+  if (g.status !== prev?.status && (g.status === 'reveal' || g.status === 'finished')) {
+    refreshBoard().then(async () => {
+      // 這題開始時還不在名單上的人（或主持畫面中途才打開）改看站位，先等手機回報位置
+      if (board.value.some((r) => !scoresBefore.has(r.id))) await new Promise((r) => setTimeout(r, 1500))
+      const cur = game.value
+      if (cur?.status !== 'reveal' || cur.qIndex !== g.qIndex || !cur.choices || cur.answer === null) return
+      const m = new Map<string, boolean>()
+      for (const r of board.value) {
+        const before = scoresBefore.get(r.id)
+        const pos = positions.get(r.id)
+        if (before !== undefined) m.set(r.id, r.score > before)
+        else if (pos !== undefined) m.set(r.id, zoneOf(pos.x, cur.choices.length) === cur.answer)
+      }
+      marks.value = m
+    })
+  }
+  if (g.status !== 'reveal') marks.value = new Map()
 }
 
 let offs: (() => void)[] = []
@@ -81,11 +105,14 @@ onMounted(async () => {
       gapi.watch(props.id, { state: onState, players: refreshPlayers }),
       gapi.watchMoves(props.id, {
         move(p, pos) {
+          // 截止後位置就定下來（手機也不能再動）；只補上還不知道位置的人（例如主持畫面剛重新整理）
+          if (locked() && positions.has(p)) return
           positions.set(p, { x: pos.x, y: pos.y ?? positions.get(p)?.y })
           // 還不在清單上的人（剛加入）補抓一次
           if (!players.value.some((pl) => pl.id === p)) refreshPlayers()
         },
-        action: (p, a) => arena.value?.act(p, a),
+        // 作答中與公布時是純展示，不播跳躍與表情
+        action: (p, a) => game.value?.status === 'waiting' && arena.value?.act(p, a),
       }),
     ]
   } catch (e) {
@@ -93,7 +120,12 @@ onMounted(async () => {
     load.value = 'error'
   }
 })
-onBeforeUnmount(() => offs.forEach((f) => f()))
+// 一直保留捲軸的寬度：公布時名單讓頁面變長、出現捲軸，畫面才不會左右跳
+onMounted(() => (document.documentElement.style.scrollbarGutter = 'stable'))
+onBeforeUnmount(() => {
+  offs.forEach((f) => f())
+  document.documentElement.style.scrollbarGutter = ''
+})
 
 async function run(action: 'next' | 'reveal' | 'finish') {
   if (!gapi || busy.value) return
@@ -142,7 +174,7 @@ function fullscreen() {
       <section ref="stageEl" class="screen">
         <header class="top">
           <div class="join">
-            <span class="muted-on-dark">手機登入 {{ joinUrl }} → 活動專區，輸入代碼</span>
+            <span class="muted-on-dark">手機到活動專區，輸入代碼</span>
             <b class="code">{{ game.code }}</b>
           </div>
           <div class="count"><b>{{ players.length }}</b> 人加入</div>
@@ -151,7 +183,7 @@ function fullscreen() {
         <!-- 最終排名 -->
         <div v-if="game.status === 'finished'" class="final">
           <h1 class="title">最終排名</h1>
-          <LeaderBoard :rows="board.slice(0, 10)" :total="game.qTotal" class="board" />
+          <LeaderBoard :rows="board" :total="game.qTotal" :cols="board.length > 30 ? 3 : board.length > 10 ? 2 : 1" class="board" :class="{ wide: board.length > 10 }" />
           <p v-if="!board.length" class="note">沒有人參加。</p>
         </div>
 
@@ -159,7 +191,8 @@ function fullscreen() {
           <div class="question">
             <span v-if="game.qIndex >= 0" class="qno">第 {{ game.qIndex + 1 }} / {{ game.qTotal }} 題</span>
             <p class="prompt">{{ game.status === 'waiting' ? '等待大家加入…' : game.prompt }}</p>
-            <span v-if="game.status === 'question'" class="timer" :class="{ urgent: seconds <= 3 }">{{ seconds }}</span>
+            <!-- 倒數的位置一直留著，公布時標題列高度不變，畫面才不會跳 -->
+            <span class="timer" :class="{ urgent: seconds <= 3, off: game.status !== 'question' }">{{ game.status === 'question' ? seconds : 0 }}</span>
           </div>
           <QuizArena
             ref="arena"
@@ -170,13 +203,15 @@ function fullscreen() {
             :answer="game.status === 'reveal' ? game.answer : null"
             show-names
             :name-size="6.5"
+            :hidden="game.status === 'question'"
           />
+          <!-- 公布答案：所有人這題答對與否，依總分排序 -->
           <div v-if="game.status === 'reveal' && game.choices && game.answer !== null" class="reveal">
             <p>
               正確答案：<b>{{ 'ABCD'[game.answer] }}. {{ game.choices[game.answer] }}</b>
-              <span class="muted-on-dark">（站在正確區的約 {{ zoneCounts[game.answer] ?? 0 }} 人）</span>
+              <span v-if="marks.size" class="muted-on-dark">（答對 {{ correctCount }} / {{ marks.size }} 人）</span>
             </p>
-            <LeaderBoard :rows="board.slice(0, 5)" :total="game.qIndex + 1" class="mini" />
+            <LeaderBoard :rows="board" :marks="marks" :total="game.qIndex + 1" :cols="boardCols" class="mini" />
           </div>
         </template>
       </section>
@@ -281,12 +316,16 @@ function fullscreen() {
   color: var(--gold);
   text-shadow: 0 0 18px var(--gold-glow);
 }
+.timer.off {
+  visibility: hidden;
+}
 .timer.urgent {
   color: var(--red-hi);
 }
 .arena {
-  /* 依螢幕高度限制寬度，讓題目、場地與主持按鈕同時在畫面內 */
-  width: min(100%, calc((100vh - 290px) * 384 / 216));
+  /* 依螢幕高度限制寬度，讓題目、場地、公布時的名單（約 330px）與主持按鈕同時在畫面內；
+     名單的空間一直留著，公布時畫面才不會跳動 */
+  width: min(100%, calc((100vh - 670px) * 384 / 216));
   margin: 0 auto;
   border-radius: 2px;
   box-shadow:
@@ -295,18 +334,17 @@ function fullscreen() {
     0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .screen:fullscreen .arena {
-  width: min(100%, calc((100vh - 220px) * 384 / 216));
+  width: min(100%, calc((100vh - 590px) * 384 / 216));
 }
 .reveal {
   display: grid;
-  grid-template-columns: 1fr minmax(260px, 420px);
-  gap: 20px;
-  align-items: start;
-  margin-top: 16px;
+  gap: 10px;
+  margin-top: 14px;
 }
 .reveal p {
   margin: 0;
   font-size: 22px;
+  text-align: center;
 }
 .reveal b {
   font-weight: normal;
@@ -314,6 +352,9 @@ function fullscreen() {
 }
 .mini {
   color: var(--ink);
+}
+.final:has(.wide) {
+  max-width: 1100px;
 }
 .final {
   max-width: 720px;
