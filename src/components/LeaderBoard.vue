@@ -6,8 +6,9 @@ import AvatarPortrait from './AvatarPortrait.vue'
 /**
  * marks：這一題每個人答對（true）或答錯（false），主持畫面公布答案時顯示
  * cols：分幾欄（主持畫面人多時用），名次由上而下、再換下一欄
+ * plain：不顯示名次與分數（練習題公布時用）
  */
-const props = defineProps<{ rows: LeaderRow[]; meId?: string; total?: number; marks?: Map<string, boolean>; cols?: number }>()
+const props = defineProps<{ rows: LeaderRow[]; meId?: string; total?: number; marks?: Map<string, boolean>; cols?: number; plain?: boolean }>()
 const multi = () => (props.cols ?? 1) > 1
 </script>
 
@@ -17,12 +18,12 @@ const multi = () => (props.cols ?? 1) > 1
     :class="{ multi: multi() }"
     :style="multi() ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(rows.length / cols!)}, auto)` } : undefined"
   >
-    <li v-for="r in rows" :key="r.id" class="win" :class="[`r${r.rank}`, { me: r.id === meId }]">
-      <span class="rank">{{ r.rank }}</span>
+    <li v-for="r in rows" :key="r.id" class="win" :class="[plain ? '' : `r${r.rank}`, { me: r.id === meId }]">
+      <span v-if="!plain" class="rank">{{ r.rank }}</span>
       <AvatarPortrait :config="r.avatar" :label="r.name" />
       <b class="name">{{ r.name }}<span v-if="r.id === meId" class="you">（你）</span></b>
       <span v-if="marks?.has(r.id)" class="mark" :class="marks.get(r.id) ? 'ok' : 'ng'" :aria-label="marks.get(r.id) ? '這題答對' : '這題答錯'">{{ marks.get(r.id) ? '○' : '✕' }}</span>
-      <span class="score">{{ r.score }}<small v-if="total"> / {{ total }}</small></span>
+      <span v-if="!plain" class="score">{{ r.score }}<small v-if="total"> / {{ total }}</small></span>
     </li>
   </ol>
 </template>

@@ -13,7 +13,10 @@ export interface GameState {
   status: GameStatus
   /** 目前第幾題（0 起算，還沒開始為 -1） */
   qIndex: number
+  /** 總題數（含練習題） */
   qTotal: number
+  /** 最前面幾題是練習題（不計分） */
+  practiceCount: number
   prompt: string | null
   choices: string[] | null
   /** 作答截止時間（伺服器時間，epoch ms） */
@@ -30,8 +33,17 @@ export interface Question {
   choices: string[]
   answer: number
   seconds: number
+  /** 練習題：建立場次時排在最前面，不計分 */
+  practice: boolean
 }
 export type QuestionInput = Omit<Question, 'id'> & { id?: string }
+
+/** 目前這題是練習題 */
+export const isPractice = (g: GameState) => g.qIndex >= 0 && g.qIndex < g.practiceCount
+/** 正式題的題數（排名的分母） */
+export const scoredTotal = (g: GameState) => g.qTotal - g.practiceCount
+/** 題號標示：練習題不編號，正式題從 1 開始 */
+export const questionLabel = (g: GameState) => (isPractice(g) ? '練習題・不計分' : `第 ${g.qIndex - g.practiceCount + 1} / ${scoredTotal(g)} 題`)
 
 export interface GamePlayer {
   id: string
@@ -73,6 +85,7 @@ export interface GameApi {
   activeGameOf(playerId: string): Promise<GameState | null>
   getGame(id: string): Promise<GameState | null>
   getPlayers(id: string): Promise<GamePlayer[]>
+  /** 排名（只算正式題） */
   leaderboard(id: string): Promise<LeaderRow[]>
   /** 站在第 choice 個答案區；截止後丟出 too_late */
   setAnswer(id: string, qIndex: number, choice: number): Promise<void>
@@ -95,6 +108,8 @@ export interface GameApi {
   next(id: string): Promise<void>
   reveal(id: string): Promise<void>
   finish(id: string): Promise<void>
+  /** 已公布的某一題每個人答對與否（沒作答的人不在裡面） */
+  questionResults(id: string, qIndex: number): Promise<Map<string, boolean>>
   /** 刪除已結束的場次（連同參加者與作答紀錄）；進行中的丟出 invalid_state */
   deleteGame(id: string): Promise<void>
 }

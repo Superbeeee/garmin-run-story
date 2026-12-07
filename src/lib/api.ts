@@ -79,7 +79,7 @@ export const ERROR_TEXT: Record<ApiErrorCode, string> = {
   too_late: '這題已經截止了。',
   invalid_choice: '選項不正確。',
   invalid_code: '代碼只能是 2～12 個英文字母或數字。',
-  no_questions: '題庫還沒有題目，請先新增題目。',
+  no_questions: '題庫還沒有正式題目，請先新增題目（不能全部都是練習題）。',
   code_taken: '這個代碼已經有進行中的場次，換一個吧。',
   invalid_state: '目前的遊戲狀態不能這樣操作，請重新整理頁面。',
   question_missing: '找不到這一題（可能已從題庫刪除）。',

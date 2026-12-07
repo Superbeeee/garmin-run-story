@@ -25,6 +25,7 @@ interface GameRow {
   code: string
   status: GameState['status']
   question_ids: string[]
+  practice_count: number
   q_index: number
   q_prompt: string | null
   q_choices: string[] | null
@@ -32,7 +33,7 @@ interface GameRow {
   q_answer: number | null
   created_at: string
 }
-const GAME_COLS = 'id, code, status, question_ids, q_index, q_prompt, q_choices, q_ends_at, q_answer, created_at'
+const GAME_COLS = 'id, code, status, question_ids, practice_count, q_index, q_prompt, q_choices, q_ends_at, q_answer, created_at'
 
 function toGame(r: GameRow): GameState {
   return {
@@ -41,6 +42,7 @@ function toGame(r: GameRow): GameState {
     status: r.status,
     qIndex: r.q_index,
     qTotal: r.question_ids.length,
+    practiceCount: r.practice_count ?? 0,
     prompt: r.q_prompt,
     choices: r.q_choices,
     endsAt: r.q_ends_at ? Date.parse(r.q_ends_at) : null,
@@ -155,12 +157,12 @@ export function createSupabaseGameApi(): GameApi {
     },
 
     async listQuestions() {
-      const { data, error } = await sb.from('quiz_questions').select('id, position, prompt, choices, answer, seconds').order('position').order('created_at').returns<Question[]>()
+      const { data, error } = await sb.from('quiz_questions').select('id, position, prompt, choices, answer, seconds, practice').order('practice', { ascending: false }).order('position').order('created_at').returns<Question[]>()
       if (error) throw toApiError(error)
       return data
     },
     async saveQuestion(q) {
-      const row = { position: q.position, prompt: q.prompt, choices: q.choices, answer: q.answer, seconds: q.seconds }
+      const row = { position: q.position, prompt: q.prompt, choices: q.choices, answer: q.answer, seconds: q.seconds, practice: q.practice }
       const { error } = q.id ? await sb.from('quiz_questions').update(row).eq('id', q.id) : await sb.from('quiz_questions').insert(row)
       if (error) throw toApiError(error)
     },
@@ -177,6 +179,10 @@ export function createSupabaseGameApi(): GameApi {
     next: (id) => call('next_question', { p_game: id }),
     reveal: (id) => call('reveal_question', { p_game: id }),
     finish: (id) => call('finish_game', { p_game: id }),
+    async questionResults(id, qIndex) {
+      const rows = await call<{ player_id: string; correct: boolean }[]>('question_results', { p_game: id, p_index: qIndex })
+      return new Map(rows.map((r) => [r.player_id, r.correct]))
+    },
     deleteGame: (id) => call('delete_game', { p_game: id }),
   }
 }

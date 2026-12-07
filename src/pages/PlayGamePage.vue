@@ -12,7 +12,7 @@ import { useCountdown } from '../composables/useCountdown'
 import { useRafLoop } from '../composables/useRafLoop'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT, getApi } from '../lib/api'
-import { defaultLane, getGameApi, zoneOf, type GameAction, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
+import { defaultLane, getGameApi, isPractice, questionLabel, scoredTotal, zoneOf, type GameAction, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
 import { readJson, writeJson } from '../lib/storage'
 
 const props = defineProps<{ id: string }>()
@@ -279,7 +279,7 @@ const result = computed(() => {
     <template v-else-if="game">
       <header class="bar">
         <span class="code">{{ game.code }}</span>
-        <span v-if="game.qIndex >= 0 && game.status !== 'finished'" class="qno">第 {{ game.qIndex + 1 }} / {{ game.qTotal }} 題</span>
+        <span v-if="game.qIndex >= 0 && game.status !== 'finished'" class="qno" :class="{ practice: isPractice(game) }">{{ questionLabel(game) }}</span>
         <span v-if="game.status === 'question'" class="timer" :class="{ urgent: seconds <= 3 }">{{ seconds }}</span>
       </header>
 
@@ -287,9 +287,9 @@ const result = computed(() => {
       <template v-if="game.status === 'finished'">
         <h1 class="title">遊戲結束！</h1>
         <div v-if="myRow" class="win mine">
-          你是第 <b>{{ myRow.rank }}</b> 名，答對 <b>{{ myRow.score }}</b> / {{ game.qTotal }} 題
+          你是第 <b>{{ myRow.rank }}</b> 名，答對 <b>{{ myRow.score }}</b> / {{ scoredTotal(game) }} 題
         </div>
-        <LeaderBoard :rows="board" :me-id="me?.id" :total="game.qTotal" class="board" />
+        <LeaderBoard :rows="board" :me-id="me?.id" :total="scoredTotal(game)" class="board" />
         <RouterLink to="/lobby" class="back">← 回到大廳</RouterLink>
       </template>
 
@@ -312,7 +312,8 @@ const result = computed(() => {
         <p class="status-line" aria-live="polite">
           <template v-if="result">
             <span :class="result.ok ? 'ok' : 'ng'">{{ result.text }}</span>
-            <template v-if="myRow"> 目前 {{ myRow.score }} 分，第 {{ myRow.rank }} 名</template>
+            <template v-if="isPractice(game)"> 練習題不計分，正式題就是這樣玩！</template>
+            <template v-else-if="myRow"> 目前 {{ myRow.score }} 分，第 {{ myRow.rank }} 名</template>
           </template>
           <template v-else-if="timeUp">時間到！等待公布答案<span class="cursor">…</span></template>
           <template v-else-if="game.status === 'question' && game.choices">
@@ -375,6 +376,9 @@ const result = computed(() => {
 }
 .qno {
   flex: 1;
+}
+.qno.practice {
+  color: #7ad69a;
 }
 .timer {
   margin-left: auto;
