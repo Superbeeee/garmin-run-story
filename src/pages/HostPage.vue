@@ -77,6 +77,9 @@ const newName = ref('')
 const confirmReset = ref(false)
 const drawnCount = computed(() => pool.value.filter((e) => e.order !== null).length)
 const inPool = computed(() => pool.value.filter((e) => !e.excluded && e.order === null).length)
+/** 指定的第一位；被排除或已經抽過就不會生效 */
+const firstPick = computed(() => pool.value.find((e) => e.firstPick) ?? null)
+const firstPickActive = computed(() => !!firstPick.value && !firstPick.value.excluded && drawnCount.value === 0)
 
 async function refreshPool() {
   if (dapi) pool.value = await dapi.pool()
@@ -440,6 +443,16 @@ async function createGame() {
           <span class="muted">籤池 {{ inPool }} 人 · 已抽 {{ drawnCount }} 人</span>
         </div>
         <p class="hint muted">所有報名的人會自動加入籤池；取消勾選的人不會被抽到。抽過的人可以「放回」重新抽。</p>
+        <p class="hint first-hint">
+          <template v-if="firstPick">
+            第一位指定給 <b>{{ firstPick.name }}</b>
+            <template v-if="firstPickActive">：第一次拉桿一定抽到這個人，畫面照常跑拉霸動畫。</template>
+            <template v-else-if="firstPick.excluded">，但這個人沒有列入籤池，不會生效。</template>
+            <template v-else>（已經開始抽了，之後照常隨機）。</template>
+            <button class="btn ghost small" type="button" @click="drawOp((d) => d.setFirst(null))">取消指定</button>
+          </template>
+          <template v-else>可以按名字旁的「☆ 第一位」指定誰第一個被抽到（例如搶答冠軍）。</template>
+        </p>
         <form class="row add-name" novalidate @submit.prevent="addName">
           <input v-model="newName" class="field" maxlength="20" placeholder="手動加入沒報名的人" aria-label="名字" />
           <button class="btn ghost" type="submit">加入</button>
@@ -453,6 +466,16 @@ async function createGame() {
               <span class="pname">{{ e.name }}<small v-if="!e.playerId" class="muted">（手動）</small></span>
             </label>
             <span v-if="e.order !== null" class="drawn">第 {{ e.order }} 位</span>
+            <button
+              v-else-if="!e.excluded"
+              class="btn small"
+              :class="{ ghost: !e.firstPick }"
+              type="button"
+              :aria-pressed="e.firstPick"
+              @click="drawOp((d) => d.setFirst(e.firstPick ? null : e.id))"
+            >
+              {{ e.firstPick ? '★ 第一位' : '☆ 第一位' }}
+            </button>
             <button v-if="e.order !== null" class="btn ghost small" type="button" @click="drawOp((d) => d.putBack(e.id))">放回</button>
             <button v-if="!e.playerId" class="btn ghost small" type="button" @click="drawOp((d) => d.removeName(e.id))">刪除</button>
           </li>
@@ -738,6 +761,16 @@ legend {
 }
 .reset {
   margin-top: 12px;
+}
+.first-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.first-hint b {
+  color: var(--gold-lo);
+  font-weight: normal;
 }
 .regs {
   list-style: none;
