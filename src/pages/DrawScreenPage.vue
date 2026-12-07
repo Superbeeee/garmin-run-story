@@ -9,11 +9,13 @@ import { DEFAULT_CONFIG } from '../avatar'
 import AvatarPortrait from '../components/AvatarPortrait.vue'
 import ConfettiLayer from '../components/ConfettiLayer.vue'
 import JumpingAvatar from '../components/JumpingAvatar.vue'
+import { useBgm } from '../composables/useBgm'
 import { useRafLoop } from '../composables/useRafLoop'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT } from '../lib/api'
 import { getDrawApi, type DrawApi, type DrawEntry, type DrawResult } from '../lib/draw'
 import { getGameApi } from '../lib/game'
+import { duckBgm } from '../lib/bgm'
 import { isMuted, setMuted, sfxDrum, sfxFanfare, sfxFinale, sfxLever, sfxTick } from '../lib/sfx'
 
 // 投影中螢幕不要自動休眠
@@ -34,6 +36,8 @@ const pool = shallowRef<DrawEntry[]>([])
 const phase = ref<'idle' | 'spinning' | 'win'>('idle')
 const winner = shallowRef<DrawResult | null>(null)
 const muted = ref(isMuted())
+const bgm = useBgm('draw')
+let unduckTimer = 0
 
 const history = computed(() => pool.value.filter((e) => e.order !== null).sort((a, b) => a.order! - b.order!))
 const remaining = computed(() => pool.value.filter((e) => !e.excluded && e.order === null))
@@ -150,6 +154,9 @@ async function pull() {
   err.value = ''
   lever.value = true
   sfxLever()
+  // 抽籤時背景音樂調小，讓滾輪與鼓聲聽得清楚
+  clearTimeout(unduckTimer)
+  duckBgm(true)
   setTimeout(() => (lever.value = false), 450)
   try {
     const before = await api.pool()
@@ -170,6 +177,7 @@ async function pull() {
   } catch (e) {
     err.value = message(e)
     busy.value = false
+    duckBgm(false)
   }
 }
 
@@ -179,6 +187,8 @@ async function win() {
   await refresh().catch(() => {})
   confetti.value?.burst()
   setTimeout(() => confetti.value?.burst(160), 700)
+  // 號角響完再把背景音樂慢慢調回來
+  unduckTimer = window.setTimeout(() => duckBgm(false), 2500)
   if (remaining.value.length === 0) {
     sfxFinale()
     setTimeout(() => confetti.value?.burst(300), 1500)
@@ -214,7 +224,10 @@ function onKey(e: KeyboardEvent) {
   }
 }
 onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  clearTimeout(unduckTimer)
+})
 </script>
 
 <template>
@@ -286,6 +299,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
       <nav class="tools">
         <button class="btn ghost" type="button" @click="toggleMute">{{ muted ? '🔇 音效關' : '🔊 音效開' }}</button>
+        <button class="btn ghost" type="button" :aria-pressed="bgm.on.value" @click="bgm.toggle">{{ bgm.on.value ? '♪ 音樂：開' : '♪ 音樂：關' }}</button>
         <button class="btn ghost" type="button" @click="fullscreen">全螢幕</button>
         <button class="btn ghost" type="button" :disabled="busy" @click="refresh">重新整理籤池</button>
         <RouterLink class="back" to="/host">← 主持後台</RouterLink>
