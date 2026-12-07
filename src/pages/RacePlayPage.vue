@@ -3,6 +3,7 @@
  * 障礙賽的手機畫面：角色自動往前跑，點螢幕（或按「跳」）跳過障礙；越貼近障礙起跳，落地後加速越多。
  * 比賽完全在這支手機上進行，跳躍與碰撞都在本地判定；每 0.5 秒回報一次位置給主持畫面。
  */
+import { useRouter } from 'vue-router'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { AvatarActor, drawAvatar, preloadAvatar } from '../avatar'
 import CreditsFooter from '../components/CreditsFooter.vue'
@@ -16,6 +17,7 @@ import { createRaceBackdrop, drawLine, drawObstacle } from '../scene/race'
 import { readJson, writeJson } from '../lib/storage'
 
 const props = defineProps<{ id: string }>()
+const router = useRouter()
 
 // 比賽中螢幕不要自動休眠
 useWakeLock()
@@ -108,6 +110,11 @@ onMounted(async () => {
     const [mine, off, r] = await Promise.all([(await getApi()).getMine(), (await getGameApi()).clockOffset(), rapi.getRace(props.id)])
     if (!mine || !r) {
       load.value = 'missing'
+      return
+    }
+    // 狂點衝刺賽共用場次表：導到它自己的畫面
+    if (r.kind === 'sprint') {
+      router.replace({ name: 'sprint', params: { id: props.id } })
       return
     }
     me.value = { id: mine.id, name: mine.name, avatar: mine.avatar }
