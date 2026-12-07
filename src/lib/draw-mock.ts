@@ -16,6 +16,7 @@ interface Row {
   manualName: string | null
   excluded: boolean
   order: number | null
+  firstPick?: boolean
 }
 interface Db {
   v: number
@@ -42,7 +43,7 @@ function update<T>(fn: (db: Db) => T): T {
 
 function toEntry(r: Row): DrawEntry {
   const p = r.playerId ? mockPlayers().find((x) => x.id === r.playerId) : null
-  return { id: r.id, playerId: r.playerId, name: p?.name ?? r.manualName ?? '？', avatar: p?.avatar ?? null, excluded: r.excluded, order: r.order }
+  return { id: r.id, playerId: r.playerId, name: p?.name ?? r.manualName ?? '？', avatar: p?.avatar ?? null, excluded: r.excluded, order: r.order, firstPick: !!r.firstPick }
 }
 
 export function createMockDrawApi(): DrawApi {
@@ -55,12 +56,19 @@ export function createMockDrawApi(): DrawApi {
       return update((db) => {
         const pool = db.rows.filter((r) => !r.excluded && r.order === null)
         if (!pool.length) throw new ApiError('pool_empty')
-        const r = pool[Math.floor(Math.random() * pool.length)]
+        // 還沒抽出任何人時，優先抽指定的第一位
+        const first = db.rows.every((x) => x.order === null) ? pool.find((x) => x.firstPick) : undefined
+        const r = first ?? pool[Math.floor(Math.random() * pool.length)]
         r.order = Math.max(0, ...db.rows.map((x) => x.order ?? 0)) + 1
         const e = toEntry(r)
         db.seq++
         db.latest = { id: r.id, playerId: r.playerId, name: e.name, avatar: e.avatar, order: r.order, revealAt: Date.now() + spinMs }
         return db.latest
+      })
+    },
+    async setFirst(id) {
+      update((db) => {
+        for (const r of db.rows) r.firstPick = r.id === id
       })
     },
     async setExcluded(id, excluded) {

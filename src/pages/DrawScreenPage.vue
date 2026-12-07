@@ -93,7 +93,7 @@ const shuffle = <T,>(a: T[]) => {
 
 /** 滾輪內容：候選人隨機排好幾輪，最後一格前後放別人、中間是抽中的人 */
 function buildStrip(candidates: DrawEntry[], win: DrawResult): { items: ReelItem[]; target: number } {
-  const base = candidates.length ? candidates : [{ ...win, excluded: false, order: null } as DrawEntry]
+  const base = candidates.length ? candidates : [{ ...win, excluded: false, order: null, firstPick: false } as DrawEntry]
   const items: ReelItem[] = []
   let n = 0
   const push = (e: { id: string; name: string; avatar: DrawEntry['avatar'] }) => items.push({ key: `${n++}-${e.id}`, name: e.name, avatar: e.avatar })

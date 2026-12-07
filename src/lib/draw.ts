@@ -14,6 +14,8 @@ export interface DrawEntry {
   excluded: boolean
   /** 第幾位被抽出；還沒抽為 null */
   order: number | null
+  /** 指定為第一位（還沒抽出任何人時，拉桿一定抽到這個人） */
+  firstPick: boolean
 }
 
 export interface DrawResult {
@@ -31,6 +33,8 @@ export interface DrawApi {
   /** 抽出下一位；spinMs 為拉霸動畫長度 */
   next(spinMs: number): Promise<DrawResult>
   setExcluded(id: string, excluded: boolean): Promise<void>
+  /** 指定第一位；null 為取消 */
+  setFirst(id: string | null): Promise<void>
   addName(name: string): Promise<void>
   removeName(id: string): Promise<void>
   putBack(id: string): Promise<void>

@@ -47,7 +47,7 @@ export function createSupabaseDrawApi(): DrawApi {
   }
   return {
     async pool() {
-      const rows = await call<(Omit<ResultRow, 'reveal_at' | 'draw_order'> & { excluded: boolean; draw_order: number | null })[]>('draw_pool')
+      const rows = await call<(Omit<ResultRow, 'reveal_at' | 'draw_order'> & { excluded: boolean; draw_order: number | null; first_pick?: boolean })[]>('draw_pool')
       return rows.map((r) => ({
         id: r.id,
         playerId: r.player_id,
@@ -55,12 +55,14 @@ export function createSupabaseDrawApi(): DrawApi {
         avatar: parseAvatarConfig(r.avatar),
         excluded: r.excluded,
         order: r.draw_order,
+        firstPick: r.first_pick ?? false,
       }))
     },
     async next(spinMs) {
       const rows = await call<ResultRow[]>('draw_next', { p_spin_ms: Math.round(spinMs) })
       return toResult(rows[0])
     },
+    setFirst: (id) => call('draw_set_first', { p_entry: id }),
     setExcluded: (id, excluded) => call('draw_set_excluded', { p_entry: id, p_excluded: excluded }),
     addName: (name) => call('draw_add_name', { p_name: name }),
     removeName: (id) => call('draw_remove_name', { p_entry: id }),
