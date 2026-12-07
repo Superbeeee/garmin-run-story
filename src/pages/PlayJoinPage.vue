@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 活動專區：輸入主持人公布的代碼加入遊戲（搶答跑位或障礙賽，依代碼自動判斷） */
+/** 活動專區：輸入主持人公布的代碼加入遊戲（搶答跑位、障礙賽或狂點衝刺，依代碼自動判斷） */
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, ERROR_TEXT } from '../lib/api'
@@ -25,8 +25,14 @@ async function join() {
       if (e instanceof ApiError && e.code === 'game_not_found') return null
       throw e
     })
-    if (quiz) router.push({ name: 'game', params: { id: quiz } })
-    else router.push({ name: 'race', params: { id: await (await getRaceApi()).join(c) } })
+    if (quiz) {
+      router.push({ name: 'game', params: { id: quiz } })
+      return
+    }
+    const rapi = await getRaceApi()
+    const id = await rapi.join(c)
+    const race = await rapi.getRace(id)
+    router.push({ name: race?.kind === 'sprint' ? 'sprint' : 'race', params: { id } })
   } catch (e) {
     err.value = e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network
     busy.value = false
@@ -41,6 +47,7 @@ async function join() {
     <div class="win dialog">
       <p><b>搶答跑位</b>：主持人出題後，按住方向鍵把角色移到你選的答案區，時間到時站在哪一區就是你的答案。</p>
       <p><b>障礙賽</b>：角色會自動往前跑，點螢幕跳過障礙，撞到會跌倒停一下。越貼近障礙起跳，落地後加速越多，最快到終點的人獲勝！</p>
+      <p><b>狂點衝刺</b>：GO 之後狂點螢幕中間的光球，點滿 120 下就衝線，點得夠快會進入狂熱模式！</p>
     </div>
     <form class="win panel" novalidate @submit.prevent="join">
       <label for="code">▶ 遊戲代碼</label>

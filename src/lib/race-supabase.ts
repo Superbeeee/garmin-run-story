@@ -11,14 +11,15 @@ interface RaceRow {
   id: string
   code: string
   status: RaceState['status']
+  kind?: RaceState['kind']
   seed: number
   starts_at: string | null
   created_at: string
 }
-const RACE_COLS = 'id, code, status, seed, starts_at, created_at'
+const RACE_COLS = 'id, code, status, kind, seed, starts_at, created_at'
 
 function toRace(r: RaceRow): RaceState {
-  return { id: r.id, code: r.code, status: r.status, seed: r.seed, startsAt: r.starts_at ? Date.parse(r.starts_at) : null, createdAt: r.created_at }
+  return { id: r.id, code: r.code, status: r.status, kind: r.kind ?? 'obstacle', seed: r.seed, startsAt: r.starts_at ? Date.parse(r.starts_at) : null, createdAt: r.created_at }
 }
 
 export function createSupabaseRaceApi(): RaceApi {
@@ -95,7 +96,7 @@ export function createSupabaseRaceApi(): RaceApi {
       if (error) throw toApiError(error)
       return data.map(toRace)
     },
-    createRace: (code) => call<string>('create_race', { p_code: code }),
+    createRace: (code, kind = 'obstacle') => call<string>('create_race', { p_code: code, p_kind: kind }),
     start: (id) => call('start_race', { p_race: id }),
     finish: (id) => call('finish_race', { p_race: id }),
     deleteRace: (id) => call('delete_race', { p_race: id }),

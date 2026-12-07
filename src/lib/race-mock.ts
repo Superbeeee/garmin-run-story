@@ -8,6 +8,7 @@
 import { ApiError } from './api'
 import { mockMyPlayer, mockPlayers } from './api-mock'
 import { MIN_FINISH_MS, type RaceApi, type RaceResult, type RaceState } from './race'
+import { SPRINT_MIN_MS } from './sprint'
 import { readJson, removeKey, writeJson } from './storage'
 
 const PREFIX = 'xmas-runner:mock-race:'
@@ -27,7 +28,12 @@ type Msg =
   | { type: 'pos'; id: string; p: string; d: number; h: number; s: boolean }
   | { type: 'jump'; id: string; p: string }
 
-const loadRaces = () => readJson<{ v: number; list: RaceState[] }>(RACES) ?? { v: 0, list: [] }
+// 舊資料沒有 kind：視為障礙賽
+const loadRaces = () => {
+  const races = readJson<{ v: number; list: RaceState[] }>(RACES) ?? { v: 0, list: [] }
+  for (const r of races.list) r.kind ??= 'obstacle'
+  return races
+}
 const delay = () => new Promise((r) => setTimeout(r, 120))
 
 function entries(raceId: string): (Entry & { playerId: string })[] {
@@ -107,7 +113,7 @@ export function createMockRaceApi(): RaceApi {
       const player = me()
       const r = loadRaces().list.find((x) => x.id === id)
       if (!r || r.status !== 'running' || r.startsAt === null) throw new ApiError('invalid_state')
-      if (ms < MIN_FINISH_MS || ms > Date.now() - r.startsAt + 3000) throw new ApiError('invalid_state')
+      if (ms < (r.kind === 'sprint' ? SPRINT_MIN_MS : MIN_FINISH_MS) || ms > Date.now() - r.startsAt + 3000) throw new ApiError('invalid_state')
       const key = entryKey(id, player.id)
       const e = readJson<Entry>(key)
       if (!e) throw new ApiError('not_joined')
@@ -143,7 +149,7 @@ export function createMockRaceApi(): RaceApi {
     async listRaces() {
       return [...loadRaces().list].reverse()
     },
-    async createRace(code) {
+    async createRace(code, kind = 'obstacle') {
       await delay()
       const c = code.trim().toUpperCase()
       if (!/^[A-Z0-9]{2,12}$/.test(c)) throw new ApiError('invalid_code')
@@ -152,7 +158,7 @@ export function createMockRaceApi(): RaceApi {
       // 玩家用同一個欄位輸入代碼，不能跟進行中的搶答場次撞號
       const games = readJson<{ list: { code: string; status: string }[] }>('xmas-runner:mock-game:games')?.list ?? []
       if (games.some((g) => g.code === c && g.status !== 'finished')) throw new ApiError('code_taken')
-      const r: RaceState = { id: crypto.randomUUID(), code: c, status: 'waiting', seed: Math.floor(Math.random() * 2147483647), startsAt: null, createdAt: new Date().toISOString() }
+      const r: RaceState = { id: crypto.randomUUID(), code: c, status: 'waiting', kind, seed: Math.floor(Math.random() * 2147483647), startsAt: null, createdAt: new Date().toISOString() }
       races.list.push(r)
       races.v++
       writeJson(RACES, races)

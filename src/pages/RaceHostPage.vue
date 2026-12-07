@@ -3,6 +3,7 @@
  * 障礙賽主持畫面（投影用）：顯示代碼、所有人的橫向卷軸與即時排名；主持人在這裡按開始。
  * 所有人都跑完時自動結束並顯示成績。
  */
+import { useRouter } from 'vue-router'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import RaceBoard from '../components/RaceBoard.vue'
 import RaceScroller from '../components/RaceScroller.vue'
@@ -13,6 +14,7 @@ import { getGameApi } from '../lib/game'
 import { formatMs, getRaceApi, type RaceApi, type RaceResult, type RaceState } from '../lib/race'
 
 const props = defineProps<{ id: string }>()
+const router = useRouter()
 
 // 投影中螢幕不要自動休眠
 useWakeLock()
@@ -63,6 +65,11 @@ onMounted(async () => {
     const [r, off] = await Promise.all([rapi.getRace(props.id), gapi.clockOffset()])
     if (!r) {
       load.value = 'missing'
+      return
+    }
+    // 狂點衝刺賽共用場次表：導到它自己的畫面
+    if (r.kind === 'sprint') {
+      router.replace({ name: 'host-sprint', params: { id: props.id } })
       return
     }
     offset.value = off

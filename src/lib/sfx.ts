@@ -98,3 +98,33 @@ export function sfxFinale() {
   for (const f of [698.46, 880, 1046.5]) tone(f, 1.2, 1.4, 'square', 0.06)
   tone(174.61, 1.2, 1.4, 'triangle', 0.15)
 }
+
+// ---------- 狂點衝刺賽 ----------
+
+/** 點一下：短促的「啵」，越接近終點音越高 */
+export function sfxPop(progress: number) {
+  tone(520 + progress * 700, 0, 0.05, 'square', 0.03)
+}
+
+/** 倒數嗶聲；go 為起跑的長音 */
+export function sfxBeep(go = false) {
+  tone(go ? 1046.5 : 523.25, 0, go ? 0.5 : 0.16, 'square', 0.09)
+  if (go) tone(523.25, 0, 0.5, 'triangle', 0.12)
+}
+
+/** 有人衝線：上揚的叮咚 */
+export function sfxChime() {
+  tone(783.99, 0, 0.12, 'square', 0.06)
+  tone(1174.66, 0.08, 0.22, 'square', 0.06)
+  noise(0, 0.25, 0.08, 6000)
+}
+
+/** 進入狂熱模式：往上掃的音 */
+export function sfxFever() {
+  for (let i = 0; i < 6; i++) tone(440 * Math.pow(1.26, i), i * 0.04, 0.08, 'square', 0.05)
+}
+
+/** 頒獎台升起：鼓聲 */
+export function sfxRoll(dur = 1) {
+  for (let i = 0; i < dur * 16; i++) noise(i / 16, 0.05, 0.05 + (i / (dur * 16)) * 0.2, 2200)
+}

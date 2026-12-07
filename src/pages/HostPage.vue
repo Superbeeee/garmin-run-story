@@ -7,7 +7,7 @@ import AvatarPortrait from '../components/AvatarPortrait.vue'
 import { ApiError, ERROR_TEXT, getApi, type Api, type AppSettings, type Player } from '../lib/api'
 import { getDrawApi, type DrawApi, type DrawEntry } from '../lib/draw'
 import { getGameApi, questionLabel, type GameApi, type GameState, type Question, type QuestionInput } from '../lib/game'
-import { getRaceApi, type RaceApi, type RaceState } from '../lib/race'
+import { getRaceApi, type RaceApi, type RaceKind, type RaceState } from '../lib/race'
 
 const router = useRouter()
 let gapi: GameApi | null = null
@@ -264,6 +264,9 @@ let rapi: RaceApi | null = null
 const races = shallowRef<RaceState[]>([])
 const raceCode = ref('')
 const raceErr = ref('')
+const raceKind = ref<RaceKind>('obstacle')
+const KIND_TEXT: Record<RaceKind, string> = { obstacle: '障礙賽', sprint: '狂點衝刺' }
+const raceRoute = (r: RaceState) => ({ name: r.kind === 'sprint' ? 'host-sprint' : 'host-race', params: { id: r.id } })
 const RACE_STATUS_TEXT: Record<RaceState['status'], string> = { waiting: '等待開始', running: '比賽中', finished: '已結束' }
 /** 進行中的全部列出，已結束的只留最近 5 場 */
 const shownRaces = computed(() => [...races.value.filter((r) => r.status !== 'finished'), ...races.value.filter((r) => r.status === 'finished').slice(0, 5)])
@@ -283,8 +286,8 @@ async function createRace() {
   raceErr.value = ''
   busy.value = true
   try {
-    const id = await rapi.createRace(raceCode.value)
-    router.push({ name: 'host-race', params: { id } })
+    const id = await rapi.createRace(raceCode.value, raceKind.value)
+    router.push({ name: raceKind.value === 'sprint' ? 'host-sprint' : 'host-race', params: { id } })
   } catch (e) {
     raceErr.value = message(e)
     busy.value = false
@@ -363,20 +366,27 @@ async function createGame() {
 
       <!-- 障礙賽場次 -->
       <section class="win box">
-        <span class="win-tag">障礙賽 · 場次</span>
+        <span class="win-tag">障礙賽／狂點衝刺 · 場次</span>
+        <div class="kinds" role="radiogroup" aria-label="玩法">
+          <button v-for="k in (['obstacle', 'sprint'] as const)" :key="k" type="button" class="btn ghost small" role="radio" :aria-checked="raceKind === k" :class="{ picked: raceKind === k }" @click="raceKind = k">
+            {{ k === 'sprint' ? '⚡ ' : '' }}{{ KIND_TEXT[k] }}
+          </button>
+        </div>
         <form class="row" novalidate @submit.prevent="createRace">
-          <input v-model="raceCode" class="field code" maxlength="12" autocapitalize="characters" placeholder="代碼，例如 RUN" aria-label="障礙賽代碼" />
-          <button class="btn" type="submit" :disabled="busy">建立場次</button>
+          <input v-model="raceCode" class="field code" maxlength="12" autocapitalize="characters" :placeholder="raceKind === 'sprint' ? '代碼，例如 TAP' : '代碼，例如 RUN'" :aria-label="`${KIND_TEXT[raceKind]}代碼`" />
+          <button class="btn" type="submit" :disabled="busy">建立{{ KIND_TEXT[raceKind] }}</button>
         </form>
-        <p class="hint muted">每一場的賽道都不一樣，同一場所有人的賽道相同。代碼 2～12 個英文字母或數字，不能跟進行中的搶答場次相同。</p>
+        <p v-if="raceKind === 'sprint'" class="hint muted">GO 之後大家狂點手機，點滿 120 下就衝線，比誰最快；結束後有頒獎台。代碼 2～12 個英文字母或數字，不能跟進行中的其他場次相同。</p>
+        <p v-else class="hint muted">每一場的賽道都不一樣，同一場所有人的賽道相同。代碼 2～12 個英文字母或數字，不能跟進行中的搶答場次相同。</p>
         <p class="err" role="alert">{{ raceErr }}</p>
         <ul v-if="shownRaces.length" class="games">
           <li v-for="r in shownRaces" :key="r.id">
             <b class="gcode">{{ r.code }}</b>
+            <span class="kind-tag" :class="r.kind">{{ KIND_TEXT[r.kind] }}</span>
             <span class="muted">{{ RACE_STATUS_TEXT[r.status] }}</span>
-            <RouterLink v-if="r.status !== 'finished'" class="btn ghost small" :to="{ name: 'host-race', params: { id: r.id } }">開啟主持畫面</RouterLink>
+            <RouterLink v-if="r.status !== 'finished'" class="btn ghost small" :to="raceRoute(r)">開啟主持畫面</RouterLink>
             <template v-else>
-              <RouterLink class="small" :to="{ name: 'host-race', params: { id: r.id } }">看成績</RouterLink>
+              <RouterLink class="small" :to="raceRoute(r)">看成績</RouterLink>
               <button class="btn ghost small" type="button" @click="deleteRace(r)">{{ confirmRaceDelete === r.id ? '確定刪除？' : '刪除' }}</button>
             </template>
           </li>
@@ -542,6 +552,27 @@ async function createGame() {
 </template>
 
 <style scoped>
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.kinds .picked {
+  --btn-bg: linear-gradient(180deg, #f6d46b 0%, #d29b2a 100%);
+  --btn-ink: var(--accent-ink);
+}
+.kind-tag {
+  padding: 0 8px;
+  font-size: 14px;
+  border-radius: 2px;
+  background: rgba(46, 103, 184, 0.18);
+  color: var(--blue);
+}
+.kind-tag.sprint {
+  background: rgba(240, 196, 77, 0.25);
+  color: var(--gold-lo);
+}
 .wrap {
   max-width: 820px;
   margin: 0 auto;

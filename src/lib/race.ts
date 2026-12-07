@@ -10,11 +10,14 @@
 import type { GamePlayer } from './game'
 
 export type RaceStatus = 'waiting' | 'running' | 'finished'
+/** 玩法：障礙賽或狂點衝刺（同一套場次流程） */
+export type RaceKind = 'obstacle' | 'sprint'
 
 export interface RaceState {
   id: string
   code: string
   status: RaceStatus
+  kind: RaceKind
   /** 產生賽道用的種子 */
   seed: number
   /** 起跑時間（伺服器時間，epoch ms）；按下開始後才有，會落在幾秒之後讓大家倒數 */
@@ -212,7 +215,7 @@ export interface RaceApi {
 
   // 主持人
   listRaces(): Promise<RaceState[]>
-  createRace(code: string): Promise<string>
+  createRace(code: string, kind?: RaceKind): Promise<string>
   /** 開始倒數起跑 */
   start(id: string): Promise<void>
   finish(id: string): Promise<void>
