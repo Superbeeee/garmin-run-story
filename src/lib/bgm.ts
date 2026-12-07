@@ -2,11 +2,12 @@
  * 主持畫面的聖誕背景音樂：用 Web Audio 即時合成 8-bit 風格的傳統聖誕歌（公有領域曲目），不需要音檔。
  *   - race：Jingle Bells，快節奏加鼓與雪橇鈴鐺，障礙賽用
  *   - quiz：Deck the Halls，比較慢、音量小，搶答時不吵
+ *   - draw：Silent Night，慢板 6/8、像音樂盒，抽禮物用；拉桿抽籤時會自動調小聲
  * 瀏覽器要求使用者操作後才能出聲：AudioContext 還沒啟動時，等第一次點擊或按鍵再開始。
  */
 import { readJson, writeJson } from './storage'
 
-export type BgmTrack = 'race' | 'quiz'
+export type BgmTrack = 'race' | 'quiz' | 'draw'
 
 const MUTE_KEY = 'xmas-runner:bgm-muted'
 const LOOKAHEAD = 0.4
@@ -23,6 +24,11 @@ interface Song {
   bassVol: number
   /** 旋律再疊一層高八度（比較亮、比較熱鬧） */
   sparkle?: boolean
+  /** 高八度那層的音色，預設 square；sine 比較像音樂盒 */
+  sparkleType?: OscillatorType
+  sparkleVol?: number
+  /** 每個音響的比例（1 為連音），預設 0.85 */
+  legato?: number
   /** 鼓與雪橇鈴鐺 */
   drums?: boolean
 }
@@ -107,7 +113,30 @@ const DECK_SONG: Song = {
   bassVol: 0.07,
 }
 
-const SONGS: Record<BgmTrack, Song> = { race: JINGLE, quiz: DECK_SONG }
+// 6/8 拍：一拍＝八分音符，每小節 6 拍
+const SILENT = `
+G4:3 A4:1 G4:2 E4:6 G4:3 A4:1 G4:2 E4:6
+D5:4 D5:2 B4:6 C5:4 C5:2 G4:6
+A4:4 A4:2 C5:3 B4:1 A4:2 G4:3 A4:1 G4:2 E4:6
+A4:4 A4:2 C5:3 B4:1 A4:2 G4:3 A4:1 G4:2 E4:6
+D5:4 D5:2 F5:3 D5:1 B4:2 C5:6 E5:6
+C5:3 G4:1 E4:2 G4:3 F4:1 D4:2 C4:12`
+const silentLead = seq(SILENT)
+const SILENT_SONG: Song = {
+  bpm: 138,
+  beats: len(silentLead),
+  lead: silentLead,
+  bass: bass('C C C C G G C C F F C C F F C C G G C C C G C C', 6, 3),
+  leadType: 'triangle',
+  leadVol: 0.11,
+  bassVol: 0.06,
+  sparkle: true,
+  sparkleType: 'sine',
+  sparkleVol: 0.035,
+  legato: 0.95,
+}
+
+const SONGS: Record<BgmTrack, Song> = { race: JINGLE, quiz: DECK_SONG, draw: SILENT_SONG }
 
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
@@ -120,6 +149,9 @@ let idx = 0
 /** f 為 0 時是打擊樂：kick 低音鼓、snare 小鼓、bell 雪橇鈴鐺 */
 type Hit = 'kick' | 'snare' | 'bell'
 let events: { beat: number; f: number; beats: number; type: OscillatorType; vol: number; hit?: Hit }[] = []
+let legato = 0.85
+/** 調小聲用（抽籤音效出來時），接在 master 後面 */
+let duck: GainNode | null = null
 let noiseBuf: AudioBuffer | null = null
 
 export const isBgmMuted = () => muted
@@ -130,7 +162,8 @@ function audio(): AudioContext | null {
       ctx = new AudioContext()
       master = ctx.createGain()
       master.gain.value = muted ? 0 : 1
-      master.connect(ctx.destination)
+      duck = ctx.createGain()
+      master.connect(duck).connect(ctx.destination)
     }
     return ctx
   } catch {
@@ -155,8 +188,8 @@ function play(f: number, t: number, dur: number, type: OscillatorType, vol: numb
   const g = ctx.createGain()
   o.type = type
   o.frequency.setValueAtTime(f, t)
-  // 斷奏：只響 85% 的長度，音與音之間分得開
-  const end = t + Math.max(0.06, dur * 0.85)
+  // 預設斷奏：只響 85% 的長度，音與音之間分得開
+  const end = t + Math.max(0.06, dur * legato)
   g.gain.setValueAtTime(0.0001, t)
   g.gain.exponentialRampToValueAtTime(vol, t + 0.012)
   g.gain.setValueAtTime(vol, end - 0.04)
@@ -239,10 +272,15 @@ export function startBgm(track: BgmTrack) {
   if (!c) return
   const song = SONGS[track]
   current = track
+  // 上一頁可能還在調小聲的狀態
+  if (duck) duck.gain.value = 1
+  legato = song.legato ?? 0.85
   events = [
     ...song.lead.map(([beat, n, beats]) => ({ beat, f: freq(n), beats, type: song.leadType, vol: song.leadVol })),
     ...song.bass.map(([beat, n, beats]) => ({ beat, f: freq(n), beats, type: 'triangle' as OscillatorType, vol: song.bassVol })),
-    ...(song.sparkle ? song.lead.map(([beat, n, beats]) => ({ beat, f: freq(n) * 2, beats, type: 'square' as OscillatorType, vol: song.leadVol * 0.35 })) : []),
+    ...(song.sparkle
+      ? song.lead.map(([beat, n, beats]) => ({ beat, f: freq(n) * 2, beats, type: song.sparkleType ?? 'square', vol: song.sparkleVol ?? song.leadVol * 0.35 }))
+      : []),
     ...(song.drums ? beatPattern(song.beats) : []),
   ].sort((a, b) => a.beat - b.beat)
   idx = 0
@@ -274,4 +312,11 @@ export function setBgmMuted(v: boolean) {
     master.gain.cancelScheduledValues(ctx.currentTime)
     master.gain.setTargetAtTime(v ? 0 : 1, ctx.currentTime, 0.15)
   }
+}
+
+/** 音效要出來時把背景音樂調小（on），結束後慢慢調回來 */
+export function duckBgm(on: boolean) {
+  if (!ctx || !duck) return
+  duck.gain.cancelScheduledValues(ctx.currentTime)
+  duck.gain.setTargetAtTime(on ? 0.12 : 1, ctx.currentTime, on ? 0.08 : 0.8)
 }
