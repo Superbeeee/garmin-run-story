@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import RaceBoard from '../components/RaceBoard.vue'
 import RaceScroller from '../components/RaceScroller.vue'
+import { useBgm } from '../composables/useBgm'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT } from '../lib/api'
 import { getGameApi } from '../lib/game'
@@ -49,6 +50,8 @@ const countdown = computed(() => {
 })
 
 let offs: (() => void)[] = []
+const bgm = useBgm('race')
+
 onMounted(async () => {
   try {
     const gapi = await getGameApi()
@@ -168,6 +171,7 @@ function fullscreen() {
       <nav class="controls" aria-label="主持操作">
         <button v-if="race.status === 'waiting'" class="btn" type="button" :disabled="busy || !players.length" @click="run('start')">▶ 開始比賽</button>
         <button class="btn ghost" type="button" @click="fullscreen">全螢幕</button>
+        <button class="btn ghost" type="button" :aria-pressed="bgm.on.value" @click="bgm.toggle">{{ bgm.on.value ? '♪ 音樂：開' : '♪ 音樂：關' }}</button>
         <button v-if="race.status === 'running'" class="btn ghost" type="button" :disabled="busy" @click="run('finish')">結束比賽</button>
         <RouterLink class="back" to="/host">← 主持後台</RouterLink>
       </nav>
