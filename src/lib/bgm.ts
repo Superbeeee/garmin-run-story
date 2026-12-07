@@ -1,6 +1,6 @@
 /**
  * 主持畫面的聖誕背景音樂：用 Web Audio 即時合成 8-bit 風格的傳統聖誕歌（公有領域曲目），不需要音檔。
- *   - race：Jingle Bells，輕快，障礙賽用
+ *   - race：Jingle Bells，快節奏加鼓與雪橇鈴鐺，障礙賽用
  *   - quiz：Deck the Halls，比較慢、音量小，搶答時不吵
  * 瀏覽器要求使用者操作後才能出聲：AudioContext 還沒啟動時，等第一次點擊或按鍵再開始。
  */
@@ -21,6 +21,10 @@ interface Song {
   leadType: OscillatorType
   leadVol: number
   bassVol: number
+  /** 旋律再疊一層高八度（比較亮、比較熱鬧） */
+  sparkle?: boolean
+  /** 鼓與雪橇鈴鐺 */
+  drums?: boolean
 }
 
 const SEMI: Record<string, number> = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 }
@@ -76,13 +80,15 @@ F5:1 F5:1 F5:1.5 F5:0.5 F5:1 E5:1 E5:1 E5:0.5 E5:0.5 G5:1 G5:1 F5:1 D5:1 C5:4`
 
 const jingleLead = [...seq(JINGLE_VERSE), ...seq(JINGLE_CHORUS, 64)]
 const JINGLE: Song = {
-  bpm: 152,
+  bpm: 176,
   beats: 128,
   lead: jingleLead,
   bass: bass('C C C F F G G C C C C F F G G C  C C C C F C D G C C C C F C G C', 4, 1),
   leadType: 'square',
   leadVol: 0.05,
   bassVol: 0.09,
+  sparkle: true,
+  drums: true,
 }
 
 const DECK = `
@@ -111,7 +117,10 @@ let timer = 0
 /** 這一輪歌曲開始的時間（AudioContext 時間）與下一個要排的音 */
 let loopStart = 0
 let idx = 0
-let events: { beat: number; f: number; beats: number; type: OscillatorType; vol: number }[] = []
+/** f 為 0 時是打擊樂：kick 低音鼓、snare 小鼓、bell 雪橇鈴鐺 */
+type Hit = 'kick' | 'snare' | 'bell'
+let events: { beat: number; f: number; beats: number; type: OscillatorType; vol: number; hit?: Hit }[] = []
+let noiseBuf: AudioBuffer | null = null
 
 export const isBgmMuted = () => muted
 
@@ -157,6 +166,40 @@ function play(f: number, t: number, dur: number, type: OscillatorType, vol: numb
   o.stop(end + 0.02)
 }
 
+function drum(hit: Hit, t: number) {
+  if (!ctx || !master) return
+  if (hit === 'kick') {
+    // 低音鼓：快速下滑的正弦波
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.frequency.setValueAtTime(150, t)
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.12)
+    g.gain.setValueAtTime(0.25, t)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15)
+    o.connect(g).connect(master)
+    o.start(t)
+    o.stop(t + 0.17)
+    return
+  }
+  if (!noiseBuf) {
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+    const d = noiseBuf.getChannelData(0)
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  }
+  const src = ctx.createBufferSource()
+  src.buffer = noiseBuf
+  const f = ctx.createBiquadFilter()
+  const g = ctx.createGain()
+  const [type, freq, vol, dur]: [BiquadFilterType, number, number, number] = hit === 'snare' ? ['bandpass', 1800, 0.12, 0.09] : ['highpass', 7000, 0.06, 0.05]
+  f.type = type
+  f.frequency.value = freq
+  g.gain.setValueAtTime(vol, t)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+  src.connect(f).connect(g).connect(master)
+  src.start(t, Math.random() * 0.5)
+  src.stop(t + dur + 0.02)
+}
+
 /** 每 100ms 把接下來 0.4 秒內要響的音排進去；曲子結束就從頭再來 */
 function tick() {
   const song = current && SONGS[current]
@@ -170,9 +213,22 @@ function tick() {
     const e = events[idx]
     const t = loopStart + e.beat * spb
     if (t > ctx.currentTime + LOOKAHEAD) break
-    if (t >= ctx.currentTime - 0.05) play(e.f, t, e.beats * spb, e.type, e.vol)
+    if (t >= ctx.currentTime - 0.05) {
+      if (e.hit) drum(e.hit, t)
+      else play(e.f, t, e.beats * spb, e.type, e.vol)
+    }
     idx++
   }
+}
+
+/** 低音鼓在 1、3 拍，小鼓在 2、4 拍，雪橇鈴鐺每半拍搖一下 */
+function beatPattern(beats: number) {
+  const out: { beat: number; f: number; beats: number; type: OscillatorType; vol: number; hit: Hit }[] = []
+  for (let b = 0; b < beats; b++) {
+    out.push({ beat: b, f: 0, beats: 1, type: 'sine', vol: 0, hit: b % 2 === 0 ? 'kick' : 'snare' })
+    out.push({ beat: b, f: 0, beats: 0.5, type: 'sine', vol: 0, hit: 'bell' }, { beat: b + 0.5, f: 0, beats: 0.5, type: 'sine', vol: 0, hit: 'bell' })
+  }
+  return out
 }
 
 /** 開始播放某首（已在播同一首就不動） */
@@ -186,6 +242,8 @@ export function startBgm(track: BgmTrack) {
   events = [
     ...song.lead.map(([beat, n, beats]) => ({ beat, f: freq(n), beats, type: song.leadType, vol: song.leadVol })),
     ...song.bass.map(([beat, n, beats]) => ({ beat, f: freq(n), beats, type: 'triangle' as OscillatorType, vol: song.bassVol })),
+    ...(song.sparkle ? song.lead.map(([beat, n, beats]) => ({ beat, f: freq(n) * 2, beats, type: 'square' as OscillatorType, vol: song.leadVol * 0.35 })) : []),
+    ...(song.drums ? beatPattern(song.beats) : []),
   ].sort((a, b) => a.beat - b.beat)
   idx = 0
   loopStart = -1
