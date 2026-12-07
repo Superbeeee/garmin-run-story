@@ -125,7 +125,10 @@ onMounted(async () => {
 })
 
 // ---------- 題目編輯 ----------
+/** 難度對應的分數：第 i 個是 i + 1 分 */
+const LEVELS = ['暖身', '進階', '挑戰']
 const practiceCount = computed(() => questions.value.filter((q) => q.practice).length)
+const totalPoints = computed(() => questions.value.reduce((sum, q) => sum + (q.practice ? 0 : q.points), 0))
 type Kind = 'tf' | 'choice'
 interface Draft {
   id?: string
@@ -136,6 +139,8 @@ interface Draft {
   answer: number
   seconds: number
   practice: boolean
+  points: number
+  explanation: string
 }
 const editing = ref<Draft | null>(null)
 const formErr = ref('')
@@ -143,11 +148,11 @@ const busy = ref(false)
 
 function blank(): Draft {
   const last = questions.value.at(-1)
-  return { position: (last?.position ?? 0) + 1, kind: 'tf', prompt: '', choices: [...TRUE_FALSE], answer: 0, seconds: 15, practice: false }
+  return { position: (last?.position ?? 0) + 1, kind: 'tf', prompt: '', choices: [...TRUE_FALSE], answer: 0, seconds: 15, practice: false, points: 1, explanation: '' }
 }
 function edit(q: Question) {
   const tf = q.choices.length === 2 && q.choices.every((c, i) => c === TRUE_FALSE[i])
-  editing.value = { ...q, kind: tf ? 'tf' : 'choice', choices: [...q.choices] }
+  editing.value = { ...q, kind: tf ? 'tf' : 'choice', choices: [...q.choices], explanation: q.explanation ?? '' }
   formErr.value = ''
 }
 function startNew() {
@@ -172,7 +177,7 @@ async function save() {
   if (!d.prompt.trim()) return void (formErr.value = '請輸入題目。')
   if (choices.some((c) => !c)) return void (formErr.value = '選項不能空白。')
   if (choices.some((c) => c.length > 40)) return void (formErr.value = '每個選項最多 40 個字。')
-  const q: QuestionInput = { id: d.id, position: d.position, prompt: d.prompt.trim(), choices, answer: d.answer, seconds: d.seconds, practice: d.practice }
+  const q: QuestionInput = { id: d.id, position: d.position, prompt: d.prompt.trim(), choices, answer: d.answer, seconds: d.seconds, practice: d.practice, points: d.points, explanation: d.explanation.trim() || null }
   busy.value = true
   try {
     await gapi.saveQuestion(q)
@@ -325,7 +330,7 @@ async function createGame() {
           <input v-model="code" class="field code" maxlength="12" autocapitalize="characters" placeholder="代碼，例如 XMAS" aria-label="遊戲代碼" />
           <button class="btn" type="submit" :disabled="busy || questions.length === practiceCount">建立場次</button>
         </form>
-        <p class="hint muted">建立時會依目前題庫的順序出題（共 {{ questions.length - practiceCount }} 題<template v-if="practiceCount">，另有 {{ practiceCount }} 題練習題先出</template>）。代碼 2～12 個英文字母或數字。</p>
+        <p class="hint muted">建立時會依目前題庫的順序出題（共 {{ questions.length - practiceCount }} 題、滿分 {{ totalPoints }} 分<template v-if="practiceCount">，另有 {{ practiceCount }} 題練習題先出</template>）。代碼 2～12 個英文字母或數字。</p>
         <p class="err" role="alert">{{ gameErr }}</p>
         <ul v-if="activeGames.length || pastGames.length" class="games">
           <li v-for="g in [...activeGames, ...pastGames]" :key="g.id">
@@ -373,7 +378,7 @@ async function createGame() {
                 <template v-for="(c, j) in q.choices" :key="j">
                   <span :class="{ right: j === q.answer }">{{ 'ABCD'[j] }}. {{ c }}</span>{{ ' ' }}
                 </template>
-                · {{ q.seconds }} 秒
+                · {{ q.seconds }} 秒<template v-if="!q.practice"> · {{ q.points }} 分</template>
               </span>
             </div>
             <div class="ops">
@@ -412,6 +417,11 @@ async function createGame() {
             <button v-if="editing.kind === 'choice' && editing.choices.length < 4" type="button" class="btn ghost small" @click="editing.choices.push('')">+ 選項</button>
           </fieldset>
           <label class="inline check"><input v-model="editing.practice" type="checkbox" />練習題（排在最前面出題、不計分，讓大家先熟悉操作）</label>
+          <div v-if="!editing.practice" class="kinds" role="radiogroup" aria-label="難度與配分">
+            <span>難度</span>
+            <button v-for="(lv, i) in LEVELS" :key="lv" type="button" class="btn small" :class="{ ghost: editing.points !== i + 1 }" @click="editing.points = i + 1">{{ lv }}・{{ i + 1 }} 分</button>
+          </div>
+          <label>解析（選填，公布答案時顯示）<textarea v-model="editing.explanation" class="field" rows="2" maxlength="200"></textarea></label>
           <label class="inline">作答秒數<input v-model.number="editing.seconds" class="field sec" type="number" min="5" max="120" /></label>
           <p class="err" role="alert">{{ formErr }}</p>
           <div class="row">

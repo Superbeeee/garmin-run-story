@@ -12,7 +12,7 @@ import { useCountdown } from '../composables/useCountdown'
 import { useRafLoop } from '../composables/useRafLoop'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT, getApi } from '../lib/api'
-import { defaultLane, getGameApi, isPractice, questionLabel, scoredTotal, zoneOf, type GameAction, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
+import { defaultLane, getGameApi, isPractice, questionLabel, zoneOf, type GameAction, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
 import { readJson, writeJson } from '../lib/storage'
 
 const props = defineProps<{ id: string }>()
@@ -259,7 +259,7 @@ const result = computed(() => {
   const g = game.value
   if (g?.status !== 'reveal' || g.answer === null) return null
   if (submitted.value === null) return { ok: false, text: `這題沒有作答，正確是 ${'ABCD'[g.answer]}` }
-  if (submitted.value === g.answer) return { ok: true, text: '答對了！' }
+  if (submitted.value === g.answer) return { ok: true, text: isPractice(g) || !g.qPoints ? '答對了！' : `答對了！+${g.qPoints} 分` }
   return { ok: false, text: `答錯了…正確是 ${'ABCD'[g.answer]}` }
 })
 </script>
@@ -287,9 +287,9 @@ const result = computed(() => {
       <template v-if="game.status === 'finished'">
         <h1 class="title">遊戲結束！</h1>
         <div v-if="myRow" class="win mine">
-          你是第 <b>{{ myRow.rank }}</b> 名，答對 <b>{{ myRow.score }}</b> / {{ scoredTotal(game) }} 題
+          你是第 <b>{{ myRow.rank }}</b> 名，得 <b>{{ myRow.score }}</b> 分（滿分 {{ game.totalPoints }}）
         </div>
-        <LeaderBoard :rows="board" :me-id="me?.id" :total="scoredTotal(game)" class="board" />
+        <LeaderBoard :rows="board" :me-id="me?.id" :total="game.totalPoints" class="board" />
         <RouterLink to="/lobby" class="back">← 回到大廳</RouterLink>
       </template>
 
@@ -320,6 +320,8 @@ const result = computed(() => {
             你站在 <b>{{ 'ABCD'[submitted ?? -1] ?? '…' }}</b> 區
           </template>
         </p>
+
+        <p v-if="game.status === 'reveal' && game.explanation" class="explain">{{ game.explanation }}</p>
 
         <div class="pad" @contextmenu.prevent>
           <button
@@ -412,6 +414,13 @@ const result = computed(() => {
     0 0 0 4px var(--gold-border),
     0 0 0 6px var(--outline),
     0 12px 28px -6px rgba(10, 16, 26, 0.45);
+}
+.explain {
+  margin: -4px 0 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
 }
 .status-line {
   min-height: 1.6em;

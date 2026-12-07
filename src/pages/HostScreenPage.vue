@@ -9,7 +9,7 @@ import QuizArena from '../components/QuizArena.vue'
 import { useCountdown } from '../composables/useCountdown'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT } from '../lib/api'
-import { getGameApi, isPractice, questionLabel, scoredTotal, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
+import { getGameApi, isPractice, questionLabel, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
 
 const props = defineProps<{ id: string }>()
 
@@ -41,8 +41,8 @@ const locked = () => {
 
 /** 這一題每個人答對與否（沒作答算答錯） */
 const marks = shallowRef(new Map<string, boolean>())
-/** 公布時名單放在場地下方：每欄最多 5 人，最多 4 欄，盡量不佔高度 */
-const boardCols = computed(() => Math.min(4, Math.max(1, Math.ceil(board.value.length / 5))))
+/** 右側排行榜：超過 10 人分兩欄 */
+const boardCols = computed(() => (board.value.length > 10 ? 2 : 1))
 /** 練習題公布時不排名：答對的排前面 */
 const practiceRows = computed(() => [...board.value].sort((a, b) => Number(marks.value.get(b.id) ?? false) - Number(marks.value.get(a.id) ?? false)))
 const correctCount = computed(() => [...marks.value.values()].filter(Boolean).length)
@@ -52,6 +52,8 @@ const message = (e: unknown) => (e instanceof ApiError ? ERROR_TEXT[e.code] : ER
 async function refreshPlayers() {
   if (!gapi) return
   players.value = await gapi.getPlayers(props.id).catch(() => players.value)
+  // 右側排行榜在等待時也列出剛加入的人
+  if (game.value?.status === 'waiting') refreshBoard()
 }
 async function refreshBoard() {
   if (!gapi) return
@@ -185,7 +187,7 @@ function fullscreen() {
         <!-- 最終排名 -->
         <div v-if="game.status === 'finished'" class="final">
           <h1 class="title">最終排名</h1>
-          <LeaderBoard :rows="board" :total="scoredTotal(game)" :cols="board.length > 30 ? 3 : board.length > 10 ? 2 : 1" class="board" :class="{ wide: board.length > 10 }" />
+          <LeaderBoard :rows="board" :total="game.totalPoints" :cols="board.length > 30 ? 3 : board.length > 10 ? 2 : 1" class="board" :class="{ wide: board.length > 10 }" />
           <p v-if="!board.length" class="note">沒有人參加。</p>
         </div>
 
@@ -196,25 +198,34 @@ function fullscreen() {
             <!-- 倒數的位置一直留著，公布時標題列高度不變，畫面才不會跳 -->
             <span class="timer" :class="{ urgent: seconds <= 3, off: game.status !== 'question' }">{{ game.status === 'question' ? seconds : 0 }}</span>
           </div>
-          <QuizArena
-            ref="arena"
-            class="arena"
-            :players="players"
-            :positions="positions"
-            :choices="game.status === 'waiting' ? null : game.choices"
-            :answer="game.status === 'reveal' ? game.answer : null"
-            show-names
-            :name-size="6.5"
-            :hidden="game.status === 'question'"
-          />
-          <!-- 公布答案：所有人這題答對與否，依總分排序 -->
-          <div v-if="game.status === 'reveal' && game.choices && game.answer !== null" class="reveal">
-            <p>
-              正確答案：<b>{{ 'ABCD'[game.answer] }}. {{ game.choices[game.answer] }}</b>
-              <span v-if="marks.size" class="muted-on-dark">（答對 {{ correctCount }} / {{ marks.size }} 人{{ isPractice(game) ? '，練習題不計分' : '' }}）</span>
-            </p>
-            <LeaderBoard v-if="isPractice(game)" :rows="practiceRows" :marks="marks" plain :cols="boardCols" class="mini" />
-            <LeaderBoard v-else :rows="board" :marks="marks" :total="game.qIndex + 1 - game.practiceCount" :cols="boardCols" class="mini" />
+          <!-- 左邊場地、右邊排行榜：場地大小只看螢幕高度，公布時右欄內容變多也不會擠到場地 -->
+          <div class="stage">
+            <QuizArena
+              ref="arena"
+              class="arena"
+              :players="players"
+              :positions="positions"
+              :choices="game.status === 'waiting' ? null : game.choices"
+              :answer="game.status === 'reveal' ? game.answer : null"
+              show-names
+              :name-size="6.5"
+              :hidden="game.status === 'question'"
+            />
+            <aside class="side">
+              <div class="side-inner">
+                <!-- 公布答案：正確答案、解析，以及所有人這題答對與否 -->
+                <template v-if="game.status === 'reveal' && game.choices && game.answer !== null">
+                  <p class="answer">
+                    正確答案：<b>{{ 'ABCD'[game.answer] }}. {{ game.choices[game.answer] }}</b>
+                  </p>
+                  <p v-if="marks.size" class="tally">答對 {{ correctCount }} / {{ marks.size }} 人{{ isPractice(game) ? '・練習題不計分' : '' }}</p>
+                  <p v-if="game.explanation" class="explain">{{ game.explanation }}</p>
+                </template>
+                <p v-else class="side-title">{{ game.status === 'waiting' ? '已加入' : '目前排名' }}</p>
+                <LeaderBoard v-if="game.status === 'reveal' && isPractice(game)" :rows="practiceRows" :marks="marks" plain :cols="boardCols" class="mini" />
+                <LeaderBoard v-else :rows="board" :marks="game.status === 'reveal' ? marks : undefined" :plain="game.status === 'waiting'" :cols="boardCols" class="mini" />
+              </div>
+            </aside>
           </div>
         </template>
       </section>
@@ -233,7 +244,7 @@ function fullscreen() {
 
 <style scoped>
 .wrap {
-  max-width: 1280px;
+  max-width: 1680px;
   margin: 0 auto;
   padding: 20px 20px 40px;
 }
@@ -328,11 +339,17 @@ function fullscreen() {
 .timer.urgent {
   color: var(--red-hi);
 }
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 31vw, 540px);
+  gap: 18px;
+  align-items: stretch;
+}
 .arena {
-  /* 依螢幕高度限制寬度，讓題目、場地、公布時的名單（約 330px）與主持按鈕同時在畫面內；
-     名單的空間一直留著，公布時畫面才不會跳動 */
-  width: min(100%, calc((100vh - 670px) * 384 / 216));
-  margin: 0 auto;
+  /* 寬度只受螢幕高度限制（扣掉代碼列、題目列與主持按鈕），右欄內容多少都不影響 */
+  width: min(100%, calc((100vh - 400px) * 384 / 216));
+  justify-self: center;
+  align-self: start;
   border-radius: 2px;
   box-shadow:
     0 0 0 2px var(--outline),
@@ -340,21 +357,47 @@ function fullscreen() {
     0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .screen:fullscreen .arena {
-  width: min(100%, calc((100vh - 590px) * 384 / 216));
+  width: min(100%, calc((100vh - 230px) * 384 / 216));
 }
-.reveal {
+/* 右欄高度跟著場地，內容太多就在欄內捲動 */
+.side {
+  position: relative;
+  min-height: 240px;
+}
+.side-inner {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
   display: grid;
-  gap: 10px;
-  margin-top: 14px;
+  align-content: start;
+  gap: 8px;
+  padding-right: 4px;
 }
-.reveal p {
+.side p {
   margin: 0;
-  font-size: 22px;
-  text-align: center;
 }
-.reveal b {
+.side-title {
+  font-size: 18px;
+  color: #a8becf;
+}
+.answer {
+  font-size: 22px;
+}
+.answer b {
   font-weight: normal;
   color: #a7f070;
+}
+.tally {
+  font-size: 15px;
+  color: #a8becf;
+}
+.explain {
+  font-size: 16px;
+  line-height: 1.5;
+  color: #d8e2ea;
+  padding: 8px 10px;
+  border-left: 3px solid var(--gold);
+  background: rgba(255, 255, 255, 0.05);
 }
 .mini {
   color: var(--ink);
@@ -387,9 +430,13 @@ function fullscreen() {
   color: var(--gold);
   text-shadow: var(--text-outline);
 }
-@media (max-width: 720px) {
-  .reveal {
+/* 窄螢幕：排行榜改到場地下方 */
+@media (max-width: 900px) {
+  .stage {
     grid-template-columns: 1fr;
+  }
+  .side-inner {
+    position: static;
   }
 }
 </style>

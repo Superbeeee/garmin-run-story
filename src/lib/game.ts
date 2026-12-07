@@ -23,6 +23,12 @@ export interface GameState {
   endsAt: number | null
   /** 公布後才有 */
   answer: number | null
+  /** 公布後才有：這題的解析 */
+  explanation: string | null
+  /** 目前這題答對得幾分 */
+  qPoints: number | null
+  /** 正式題的總分（排名的滿分） */
+  totalPoints: number
   createdAt: string
 }
 
@@ -35,6 +41,10 @@ export interface Question {
   seconds: number
   /** 練習題：建立場次時排在最前面，不計分 */
   practice: boolean
+  /** 答對得幾分（依難度 1～5） */
+  points: number
+  /** 公布答案時顯示的解析（選填） */
+  explanation: string | null
 }
 export type QuestionInput = Omit<Question, 'id'> & { id?: string }
 
@@ -43,7 +53,8 @@ export const isPractice = (g: GameState) => g.qIndex >= 0 && g.qIndex < g.practi
 /** 正式題的題數（排名的分母） */
 export const scoredTotal = (g: GameState) => g.qTotal - g.practiceCount
 /** 題號標示：練習題不編號，正式題從 1 開始 */
-export const questionLabel = (g: GameState) => (isPractice(g) ? '練習題・不計分' : `第 ${g.qIndex - g.practiceCount + 1} / ${scoredTotal(g)} 題`)
+export const questionLabel = (g: GameState) =>
+  isPractice(g) ? '練習題・不計分' : `第 ${g.qIndex - g.practiceCount + 1} / ${scoredTotal(g)} 題${g.qPoints ? `・${g.qPoints} 分` : ''}`
 
 export interface GamePlayer {
   id: string
