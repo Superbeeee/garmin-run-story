@@ -105,7 +105,7 @@ async function signOut() {
         <AvatarPortrait :config="me.avatar" :label="me.name" />
         <div class="mine-info">
           <b>{{ me.name }}</b>
-          <span class="muted">{{ editingOpen ? '活動前都可以回來修改造型' : '造型已鎖定，活動開始囉！' }}</span>
+          <span class="muted">{{ editingOpen ? '活動前都可以回來修改造型' : '造型已鎖定，敬請期待活動' }}</span>
         </div>
         <RouterLink v-if="editingOpen" class="btn" to="/edit">▶ 修改造型</RouterLink>
       </section>
