@@ -4,7 +4,7 @@ import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { DEFAULT_CONFIG } from '../avatar'
 import AvatarPortrait from '../components/AvatarPortrait.vue'
-import { ApiError, ERROR_TEXT, getApi, type Api, type Player } from '../lib/api'
+import { ApiError, ERROR_TEXT, getApi, type Api, type AppSettings, type Player } from '../lib/api'
 import { getDrawApi, type DrawApi, type DrawEntry } from '../lib/draw'
 import { getGameApi, questionLabel, type GameApi, type GameState, type Question, type QuestionInput } from '../lib/game'
 import { getRaceApi, type RaceApi, type RaceState } from '../lib/race'
@@ -32,10 +32,23 @@ const regs = shallowRef<(Player & { email: string })[]>([])
 const regErr = ref('')
 const renaming = ref<{ id: string; name: string } | null>(null)
 const confirmDelete = ref<string | null>(null)
+const appSettings = ref<AppSettings>({ registrationOpen: true, editingOpen: true })
+async function setSetting(key: keyof AppSettings, v: boolean) {
+  if (!api) return
+  regErr.value = ''
+  const next = { ...appSettings.value, [key]: v }
+  try {
+    await api.adminSetSettings(next)
+    appSettings.value = next
+  } catch (e) {
+    regErr.value = message(e)
+  }
+}
 const fmtDate = (iso: string) => new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 async function refreshRegs() {
-  if (api) regs.value = await api.adminPlayers()
+  if (!api) return
+  ;[regs.value, appSettings.value] = await Promise.all([api.adminPlayers(), api.settings()])
 }
 async function saveRename() {
   const r = renaming.value
@@ -490,6 +503,16 @@ async function createGame() {
       <!-- 報名管理 -->
       <section class="win box">
         <span class="win-tag">報名管理（{{ regs.length }} 人）</span>
+        <div class="locks">
+          <label class="lock">
+            <input type="checkbox" :checked="appSettings.registrationOpen" @change="setSetting('registrationOpen', !appSettings.registrationOpen)" />
+            開放報名<span class="muted">{{ appSettings.registrationOpen ? '（新的人可以報名）' : '（已截止，新的人無法報名）' }}</span>
+          </label>
+          <label class="lock">
+            <input type="checkbox" :checked="appSettings.editingOpen" @change="setSetting('editingOpen', !appSettings.editingOpen)" />
+            開放修改造型<span class="muted">{{ appSettings.editingOpen ? '（大家可以改名字與造型）' : '（已鎖定，只有主持人能在下面改名）' }}</span>
+          </label>
+        </div>
         <p class="hint muted">刪除會一併移出遊戲紀錄與籤池；本人之後可以用同一個 Google 帳號重新報名。</p>
         <p class="err" role="alert">{{ regErr }}</p>
         <ul class="regs">
@@ -771,6 +794,25 @@ legend {
 .first-hint b {
   color: var(--gold-lo);
   font-weight: normal;
+}
+.locks {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.lock input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+}
+.lock .muted {
+  font-size: 13px;
 }
 .regs {
   list-style: none;

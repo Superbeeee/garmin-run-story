@@ -24,6 +24,8 @@ const err = ref('')
 const isAdmin = ref(false)
 /** 已加入、還沒結束的遊戲 */
 const activeGame = shallowRef<GameState | null>(null)
+/** 主持人鎖定造型後不顯示「修改造型」 */
+const editingOpen = ref(true)
 const runners = computed<Runner[]>(() => players.value.map((p) => ({ id: p.id, name: p.name, config: p.avatar })))
 
 async function load() {
@@ -33,6 +35,7 @@ async function load() {
     players.value = list
     me.value = mine
     email.value = user?.email ?? ''
+    api.settings().then((s) => (editingOpen.value = s.editingOpen), () => {})
     if (mine) {
       getGameApi()
         .then((g) => g.activeGameOf(mine.id))
@@ -102,9 +105,9 @@ async function signOut() {
         <AvatarPortrait :config="me.avatar" :label="me.name" />
         <div class="mine-info">
           <b>{{ me.name }}</b>
-          <span class="muted">活動前都可以回來修改造型</span>
+          <span class="muted">{{ editingOpen ? '活動前都可以回來修改造型' : '造型已鎖定，活動開始囉！' }}</span>
         </div>
-        <RouterLink class="btn" to="/edit">▶ 修改造型</RouterLink>
+        <RouterLink v-if="editingOpen" class="btn" to="/edit">▶ 修改造型</RouterLink>
       </section>
 
       <h2 class="section-title">全部跑者</h2>

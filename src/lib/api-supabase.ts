@@ -3,7 +3,7 @@ import { parseAvatarConfig } from '../avatar'
 import type { Api, ApiErrorCode, Player } from './api'
 import { supabase, toApiError as toError } from './supabase'
 
-const KNOWN: ApiErrorCode[] = ['name_taken', 'invalid_name', 'invalid_avatar', 'not_signed_in', 'already_registered', 'not_registered', 'forbidden']
+const KNOWN: ApiErrorCode[] = ['name_taken', 'invalid_name', 'invalid_avatar', 'not_signed_in', 'already_registered', 'not_registered', 'forbidden', 'registration_closed', 'editing_closed']
 const toApiError = (e: PostgrestError | Error) => toError(e, KNOWN)
 
 interface PlayerRow {
@@ -69,6 +69,14 @@ export function createSupabaseApi(): Api {
     },
     async adminDelete(id) {
       const { error } = await sb.rpc('admin_delete_player', { p_id: id })
+      if (error) throw toApiError(error)
+    },
+    async settings() {
+      const { data } = await sb.from('app_settings').select('registration_open, editing_open').eq('id', 1).maybeSingle<{ registration_open: boolean; editing_open: boolean }>()
+      return { registrationOpen: data?.registration_open ?? true, editingOpen: data?.editing_open ?? true }
+    },
+    async adminSetSettings(s) {
+      const { error } = await sb.rpc('set_app_settings', { p_registration_open: s.registrationOpen, p_editing_open: s.editingOpen })
       if (error) throw toApiError(error)
     },
     async list() {

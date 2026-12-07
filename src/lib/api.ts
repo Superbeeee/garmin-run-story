@@ -15,6 +15,14 @@ export interface User {
   email: string
 }
 
+/** 主持人設定的開關 */
+export interface AppSettings {
+  /** 開放新報名 */
+  registrationOpen: boolean
+  /** 開放修改名字與造型 */
+  editingOpen: boolean
+}
+
 export type ApiErrorCode =
   | 'name_taken'
   | 'invalid_name'
@@ -33,6 +41,8 @@ export type ApiErrorCode =
   | 'invalid_state'
   | 'question_missing'
   | 'pool_empty'
+  | 'registration_closed'
+  | 'editing_closed'
   | 'network'
 
 export class ApiError extends Error {
@@ -57,6 +67,8 @@ export interface Api {
   update(name: string, avatar: AvatarConfig): Promise<void>
   /** 所有已報名角色（公開資料：名字與造型） */
   list(): Promise<Player[]>
+  /** 報名與修改造型是否開放（讀不到時當作開放） */
+  settings(): Promise<AppSettings>
 
   // 主持人：報名管理
   /** 所有報名與登入的 email */
@@ -64,6 +76,7 @@ export interface Api {
   adminRename(id: string, name: string): Promise<void>
   /** 刪除角色（一併移出遊戲紀錄與籤池，本人可重新報名） */
   adminDelete(id: string): Promise<void>
+  adminSetSettings(s: AppSettings): Promise<void>
 }
 
 export const ERROR_TEXT: Record<ApiErrorCode, string> = {
@@ -84,6 +97,8 @@ export const ERROR_TEXT: Record<ApiErrorCode, string> = {
   invalid_state: '目前的遊戲狀態不能這樣操作，請重新整理頁面。',
   question_missing: '找不到這一題（可能已從題庫刪除）。',
   pool_empty: '籤池裡已經沒有可以抽的人了。',
+  registration_closed: '報名已經截止了。',
+  editing_closed: '造型已經鎖定，不能再修改了。',
   network: '連線失敗，請檢查網路後再試一次。',
 }
 

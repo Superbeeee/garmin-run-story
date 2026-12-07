@@ -30,7 +30,7 @@ import AvatarStage from '../components/AvatarStage.vue'
 import ColorSwatches from '../components/ColorSwatches.vue'
 import CreditsFooter from '../components/CreditsFooter.vue'
 import OptionChips from '../components/OptionChips.vue'
-import { ApiError, ERROR_TEXT, getApi, type User } from '../lib/api'
+import { ApiError, ERROR_TEXT, getApi, type AppSettings, type User } from '../lib/api'
 import { NAME_MAX, nameError, normalizeName } from '../lib/name'
 import { clearDraft, getDraft, saveDraft } from '../lib/registration'
 
@@ -46,6 +46,9 @@ const name = ref(draft?.name ?? '')
 const err = ref('')
 const busy = ref(false)
 const user = ref<User | null>(null)
+/** 主持人關閉報名（新報名）或鎖定造型（修改）時不顯示表單 */
+const settings = ref<AppSettings>({ registrationOpen: true, editingOpen: true })
+const closed = computed(() => (isEdit.value ? !settings.value.editingOpen : !settings.value.registrationOpen))
 /** 修改模式：先向後端取回原本的資料 */
 const loadState = ref<'loading' | 'ready' | 'error'>(isEdit.value ? 'loading' : 'ready')
 
@@ -57,6 +60,7 @@ const gender = computed({
 onMounted(async () => {
   const api = await getApi()
   user.value = await api.getUser()
+  settings.value = await api.settings().catch(() => settings.value)
   if (!isEdit.value) return
   try {
     const me = await api.getMine()
@@ -104,6 +108,10 @@ async function submit() {
   } catch (e) {
     if (e instanceof ApiError && e.code === 'already_registered') return router.push('/lobby')
     if (e instanceof ApiError && e.code === 'not_signed_in') return router.replace('/login')
+    // 填表時主持人剛好關閉：改顯示截止畫面
+    if (e instanceof ApiError && (e.code === 'registration_closed' || e.code === 'editing_closed')) {
+      settings.value = isEdit.value ? { ...settings.value, editingOpen: false } : { ...settings.value, registrationOpen: false }
+    }
     err.value = e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network
   }
   busy.value = false
@@ -119,14 +127,26 @@ async function signOut() {
   <div class="wrap">
     <header>
       <p class="kicker">★ 聖誕交換禮物 ★ 跑者報名 ★</p>
-      <h1 class="title">{{ isEdit ? '修改你的跑者' : '捏一個你的跑者' }}</h1>
-      <div class="win dialog">
+      <h1 class="title">{{ closed ? (isEdit ? '造型已鎖定' : '報名已截止') : isEdit ? '修改你的跑者' : '捏一個你的跑者' }}</h1>
+      <div v-if="closed" class="win dialog">
+        <template v-if="isEdit">
+          <p>活動要開始了，造型已經鎖定，不能再修改囉！</p>
+          <RouterLink to="/lobby" class="btn">▶ 回到大廳</RouterLink>
+        </template>
+        <template v-else>
+          <p>報名已經截止了，謝謝你的關注！<template v-if="user">（目前登入：{{ user.email }}）</template></p>
+          <p class="muted">如果你已經報名過，可能是用了另一個 Google 帳號，請換回當初報名的帳號。</p>
+          <button type="button" class="btn" @click="signOut">▶ 換帳號登入</button>
+        </template>
+      </div>
+      <div v-else class="win dialog">
         <p v-if="isEdit">改好之後按「儲存修改」，活動當天就會用新的造型登場。</p>
         <p v-else>選好造型、填上名字，按下「完成報名」就報名成功了！活動當天會用這個角色一起玩遊戲，之後用同一個帳號登入就能修改。</p>
         <span class="next cursor" aria-hidden="true">▼</span>
       </div>
     </header>
 
+    <template v-if="!closed">
     <AvatarStage class="stage" :config="config" :debug="debug" sticky-on-mobile />
 
     <section class="win panel" aria-label="造型設定">
@@ -216,6 +236,7 @@ async function signOut() {
         <RouterLink v-if="isEdit" to="/lobby" class="cancel muted">取消，回到大廳</RouterLink>
       </form>
     </section>
+    </template>
 
     <CreditsFooter class="full" />
   </div>

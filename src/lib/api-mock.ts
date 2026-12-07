@@ -3,12 +3,14 @@
  * 登入直接產生假帳號，存在 sessionStorage：每個分頁是不同的人，方便開多個分頁測試遊戲。
  */
 import { parseAvatarConfig, type AvatarConfig } from '../avatar'
-import { ApiError, type Api, type Player } from './api'
+import { ApiError, type Api, type AppSettings, type Player } from './api'
 import { nameError, normalizeName } from './name'
 import { readJson, removeKey, writeJson } from './storage'
 
 const DB_KEY = 'xmas-runner:mock-db'
 const USER_KEY = 'xmas-runner:mock-user'
+const SETTINGS_KEY = 'xmas-runner:mock-settings'
+const loadSettings = (): AppSettings => ({ registrationOpen: true, editingOpen: true, ...readJson<Partial<AppSettings>>(SETTINGS_KEY) })
 type Row = Player & { userId: string; email?: string }
 type MockUser = { id: string; email: string }
 
@@ -72,6 +74,7 @@ export function createMockApi(): Api {
     async register(name, avatar) {
       await delay()
       const user = requireUser()
+      if (!loadSettings().registrationOpen) throw new ApiError('registration_closed')
       const rows = load()
       const n = check(name, avatar, rows)
       if (rows.some((r) => r.userId === user.id)) throw new ApiError('already_registered')
@@ -84,6 +87,7 @@ export function createMockApi(): Api {
     async update(name, avatar) {
       await delay()
       const user = requireUser()
+      if (!loadSettings().editingOpen) throw new ApiError('editing_closed')
       const rows = load()
       const r = rows.find((x) => x.userId === user.id)
       if (!r) throw new ApiError('not_registered')
@@ -113,6 +117,12 @@ export function createMockApi(): Api {
     async adminDelete(id) {
       await delay()
       save(load().filter((r) => r.id !== id))
+    },
+    async settings() {
+      return loadSettings()
+    },
+    async adminSetSettings(s) {
+      writeJson(SETTINGS_KEY, s)
     },
   }
 }
