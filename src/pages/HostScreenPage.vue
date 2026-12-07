@@ -9,7 +9,7 @@ import QuizArena from '../components/QuizArena.vue'
 import { useCountdown } from '../composables/useCountdown'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT } from '../lib/api'
-import { getGameApi, zoneOf, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
+import { getGameApi, isPractice, questionLabel, scoredTotal, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
 
 const props = defineProps<{ id: string }>()
 
@@ -39,12 +39,12 @@ const locked = () => {
   return g.status === 'question' && g.endsAt !== null && g.endsAt <= Date.now() + offset.value
 }
 
-/** 每題開始時各人的分數；公布後分數有增加就是這題答對（以伺服器計分為準） */
-let scoresBefore = new Map<string, number>()
-/** 這一題每個人答對與否 */
+/** 這一題每個人答對與否（沒作答算答錯） */
 const marks = shallowRef(new Map<string, boolean>())
 /** 公布時名單放在場地下方：每欄最多 5 人，最多 4 欄，盡量不佔高度 */
 const boardCols = computed(() => Math.min(4, Math.max(1, Math.ceil(board.value.length / 5))))
+/** 練習題公布時不排名：答對的排前面 */
+const practiceRows = computed(() => [...board.value].sort((a, b) => Number(marks.value.get(b.id) ?? false) - Number(marks.value.get(a.id) ?? false)))
 const correctCount = computed(() => [...marks.value.values()].filter(Boolean).length)
 
 const message = (e: unknown) => (e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network)
@@ -61,27 +61,13 @@ async function refreshBoard() {
 function onState(g: GameState) {
   const prev = game.value
   game.value = g
-  if (g.status === 'question' && (g.status !== prev?.status || g.qIndex !== prev?.qIndex)) {
-    const q = g.qIndex
-    refreshBoard().then(() => {
-      if (game.value?.qIndex === q) scoresBefore = new Map(board.value.map((r) => [r.id, r.score]))
-    })
-  }
-  if (g.status !== prev?.status && (g.status === 'reveal' || g.status === 'finished')) {
-    refreshBoard().then(async () => {
-      // 這題開始時還不在名單上的人（或主持畫面中途才打開）改看站位，先等手機回報位置
-      if (board.value.some((r) => !scoresBefore.has(r.id))) await new Promise((r) => setTimeout(r, 1500))
+  if (g.status !== prev?.status && (g.status === 'reveal' || g.status === 'finished')) refreshBoard()
+  if (g.status === 'reveal' && (g.status !== prev?.status || g.qIndex !== prev?.qIndex)) {
+    Promise.all([refreshBoard(), gapi?.questionResults(props.id, g.qIndex)]).then(([, results]) => {
       const cur = game.value
-      if (cur?.status !== 'reveal' || cur.qIndex !== g.qIndex || !cur.choices || cur.answer === null) return
-      const m = new Map<string, boolean>()
-      for (const r of board.value) {
-        const before = scoresBefore.get(r.id)
-        const pos = positions.get(r.id)
-        if (before !== undefined) m.set(r.id, r.score > before)
-        else if (pos !== undefined) m.set(r.id, zoneOf(pos.x, cur.choices.length) === cur.answer)
-      }
-      marks.value = m
-    })
+      if (!results || cur?.status !== 'reveal' || cur.qIndex !== g.qIndex) return
+      marks.value = new Map(board.value.map((r) => [r.id, results.get(r.id) ?? false]))
+    }, () => {})
   }
   if (g.status !== 'reveal') marks.value = new Map()
 }
@@ -150,8 +136,10 @@ watch([left, () => game.value?.status], ([ms, status]) => {
 const nextLabel = computed(() => {
   const g = game.value
   if (!g) return ''
-  if (g.status === 'waiting') return '▶ 開始第 1 題'
-  return g.qIndex + 1 >= g.qTotal ? '▶ 看最終排名' : `▶ 第 ${g.qIndex + 2} 題`
+  const n = g.qIndex + 1
+  if (n >= g.qTotal) return '▶ 看最終排名'
+  if (n < g.practiceCount) return '▶ 開始練習題'
+  return n === g.practiceCount && n > 0 ? '▶ 正式開始第 1 題' : `▶ 第 ${n - g.practiceCount + 1} 題`
 })
 
 const stageEl = ref<HTMLElement>()
@@ -183,13 +171,13 @@ function fullscreen() {
         <!-- 最終排名 -->
         <div v-if="game.status === 'finished'" class="final">
           <h1 class="title">最終排名</h1>
-          <LeaderBoard :rows="board" :total="game.qTotal" :cols="board.length > 30 ? 3 : board.length > 10 ? 2 : 1" class="board" :class="{ wide: board.length > 10 }" />
+          <LeaderBoard :rows="board" :total="scoredTotal(game)" :cols="board.length > 30 ? 3 : board.length > 10 ? 2 : 1" class="board" :class="{ wide: board.length > 10 }" />
           <p v-if="!board.length" class="note">沒有人參加。</p>
         </div>
 
         <template v-else>
           <div class="question">
-            <span v-if="game.qIndex >= 0" class="qno">第 {{ game.qIndex + 1 }} / {{ game.qTotal }} 題</span>
+            <span v-if="game.qIndex >= 0" class="qno" :class="{ practice: isPractice(game) }">{{ questionLabel(game) }}</span>
             <p class="prompt">{{ game.status === 'waiting' ? '等待大家加入…' : game.prompt }}</p>
             <!-- 倒數的位置一直留著，公布時標題列高度不變，畫面才不會跳 -->
             <span class="timer" :class="{ urgent: seconds <= 3, off: game.status !== 'question' }">{{ game.status === 'question' ? seconds : 0 }}</span>
@@ -209,9 +197,10 @@ function fullscreen() {
           <div v-if="game.status === 'reveal' && game.choices && game.answer !== null" class="reveal">
             <p>
               正確答案：<b>{{ 'ABCD'[game.answer] }}. {{ game.choices[game.answer] }}</b>
-              <span v-if="marks.size" class="muted-on-dark">（答對 {{ correctCount }} / {{ marks.size }} 人）</span>
+              <span v-if="marks.size" class="muted-on-dark">（答對 {{ correctCount }} / {{ marks.size }} 人{{ isPractice(game) ? '，練習題不計分' : '' }}）</span>
             </p>
-            <LeaderBoard :rows="board" :marks="marks" :total="game.qIndex + 1" :cols="boardCols" class="mini" />
+            <LeaderBoard v-if="isPractice(game)" :rows="practiceRows" :marks="marks" plain :cols="boardCols" class="mini" />
+            <LeaderBoard v-else :rows="board" :marks="marks" :total="game.qIndex + 1 - game.practiceCount" :cols="boardCols" class="mini" />
           </div>
         </template>
       </section>
@@ -303,6 +292,9 @@ function fullscreen() {
   border: 1px solid var(--gold);
   border-radius: 2px;
   font-size: 16px;
+}
+.qno.practice {
+  background: linear-gradient(180deg, #3f9e63 0%, #22663c 100%);
 }
 .prompt {
   flex: 1;

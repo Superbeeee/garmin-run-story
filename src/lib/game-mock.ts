@@ -18,7 +18,9 @@ const joinedKey = (gameId: string, playerId: string) => `${PREFIX}joined:${gameI
 const answerKey = (gameId: string, playerId: string) => `${PREFIX}answer:${gameId}:${playerId}`
 const CHANNEL = 'xmas-runner:mock-game'
 
-interface GameRow extends Omit<GameState, 'qTotal'> {
+interface GameRow extends Omit<GameState, 'qTotal' | 'practiceCount'> {
+  /** 舊的模擬資料沒有這個欄位 */
+  practiceCount?: number
   questionIds: string[]
   /** 已公布的答案與公布時間（依題號），計分用 */
   revealed: { answer: number; at: number }[]
@@ -32,9 +34,11 @@ type Msg =
   | { type: 'act'; id: string; p: string; a: GameAction }
 
 const loadGames = () => readJson<{ v: number; list: GameRow[] }>(GAMES) ?? { v: 0, list: [] }
-const loadQuestions = () => readJson<Question[]>(QUESTIONS) ?? []
+const loadQuestions = () => (readJson<Question[]>(QUESTIONS) ?? []).map((q) => ({ ...q, practice: !!q.practice }))
+/** 出題順序：練習題在前，再依 position */
+const byOrder = (a: Question, b: Question) => Number(b.practice) - Number(a.practice) || a.position - b.position
 const delay = () => new Promise((r) => setTimeout(r, 120))
-const toState = ({ questionIds, revealed: _, ...g }: GameRow): GameState => ({ ...g, qTotal: questionIds.length })
+const toState = ({ questionIds, revealed: _, practiceCount, ...g }: GameRow): GameState => ({ ...g, qTotal: questionIds.length, practiceCount: practiceCount ?? 0 })
 
 function joinedIds(gameId: string): { playerId: string; joinedAt: string }[] {
   const pre = `${PREFIX}joined:${gameId}:`
@@ -130,8 +134,8 @@ export function createMockGameApi(): GameApi {
         .map(({ playerId }) => {
           const p = all.get(playerId)!
           const answers = readJson<Answers>(answerKey(id, playerId)) ?? {}
-          // 只算公布前送出的答案
-          const score = (g?.revealed ?? []).filter((r, q) => r && answers[q] && answers[q].at <= r.at && answers[q].choice === r.answer).length
+          // 只算正式題、公布前送出的答案
+          const score = (g?.revealed ?? []).filter((r, q) => r && q >= (g?.practiceCount ?? 0) && answers[q] && answers[q].at <= r.at && answers[q].choice === r.answer).length
           return { id: p.id, name: p.name, avatar: p.avatar, score, rank: 0 }
         })
         .sort((a, b) => b.score - a.score)
@@ -177,7 +181,7 @@ export function createMockGameApi(): GameApi {
     },
 
     async listQuestions() {
-      return [...loadQuestions()].sort((a, b) => a.position - b.position)
+      return loadQuestions().sort(byOrder)
     },
     async saveQuestion(q) {
       await delay()
@@ -204,7 +208,8 @@ export function createMockGameApi(): GameApi {
       const c = code.trim().toUpperCase()
       if (!/^[A-Z0-9]{2,12}$/.test(c)) throw new ApiError('invalid_code')
       const questions = loadQuestions()
-      if (!questions.length) throw new ApiError('no_questions')
+      const practiceCount = questions.filter((q) => q.practice).length
+      if (practiceCount >= questions.length) throw new ApiError('no_questions')
       const games = loadGames()
       if (games.list.some((g) => g.code === c && g.status !== 'finished')) throw new ApiError('code_taken')
       // 玩家用同一個欄位輸入代碼，不能跟進行中的障礙賽撞號
@@ -214,7 +219,8 @@ export function createMockGameApi(): GameApi {
         id: crypto.randomUUID(),
         code: c,
         status: 'waiting',
-        questionIds: [...questions].sort((a, b) => a.position - b.position).map((q) => q.id),
+        questionIds: [...questions].sort(byOrder).map((q) => q.id),
+        practiceCount,
         revealed: [],
         qIndex: -1,
         prompt: null,
@@ -254,6 +260,17 @@ export function createMockGameApi(): GameApi {
       updateGame(id, (g) => {
         g.status = 'finished'
       })
+    },
+    async questionResults(id, qIndex) {
+      const g = loadGames().list.find((x) => x.id === id)
+      const r = g?.revealed[qIndex]
+      const out = new Map<string, boolean>()
+      if (!r) return out
+      for (const { playerId } of joinedIds(id)) {
+        const a = readJson<Answers>(answerKey(id, playerId))?.[qIndex]
+        if (a && a.at <= r.at) out.set(playerId, a.choice === r.answer)
+      }
+      return out
     },
     async deleteGame(id) {
       await delay()

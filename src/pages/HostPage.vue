@@ -6,7 +6,7 @@ import { DEFAULT_CONFIG } from '../avatar'
 import AvatarPortrait from '../components/AvatarPortrait.vue'
 import { ApiError, ERROR_TEXT, getApi, type Api, type Player } from '../lib/api'
 import { getDrawApi, type DrawApi, type DrawEntry } from '../lib/draw'
-import { getGameApi, type GameApi, type GameState, type Question, type QuestionInput } from '../lib/game'
+import { getGameApi, questionLabel, type GameApi, type GameState, type Question, type QuestionInput } from '../lib/game'
 import { getRaceApi, type RaceApi, type RaceState } from '../lib/race'
 
 const router = useRouter()
@@ -125,6 +125,7 @@ onMounted(async () => {
 })
 
 // ---------- 題目編輯 ----------
+const practiceCount = computed(() => questions.value.filter((q) => q.practice).length)
 type Kind = 'tf' | 'choice'
 interface Draft {
   id?: string
@@ -134,6 +135,7 @@ interface Draft {
   choices: string[]
   answer: number
   seconds: number
+  practice: boolean
 }
 const editing = ref<Draft | null>(null)
 const formErr = ref('')
@@ -141,7 +143,7 @@ const busy = ref(false)
 
 function blank(): Draft {
   const last = questions.value.at(-1)
-  return { position: (last?.position ?? 0) + 1, kind: 'tf', prompt: '', choices: [...TRUE_FALSE], answer: 0, seconds: 15 }
+  return { position: (last?.position ?? 0) + 1, kind: 'tf', prompt: '', choices: [...TRUE_FALSE], answer: 0, seconds: 15, practice: false }
 }
 function edit(q: Question) {
   const tf = q.choices.length === 2 && q.choices.every((c, i) => c === TRUE_FALSE[i])
@@ -170,7 +172,7 @@ async function save() {
   if (!d.prompt.trim()) return void (formErr.value = '請輸入題目。')
   if (choices.some((c) => !c)) return void (formErr.value = '選項不能空白。')
   if (choices.some((c) => c.length > 40)) return void (formErr.value = '每個選項最多 40 個字。')
-  const q: QuestionInput = { id: d.id, position: d.position, prompt: d.prompt.trim(), choices, answer: d.answer, seconds: d.seconds }
+  const q: QuestionInput = { id: d.id, position: d.position, prompt: d.prompt.trim(), choices, answer: d.answer, seconds: d.seconds, practice: d.practice }
   busy.value = true
   try {
     await gapi.saveQuestion(q)
@@ -323,12 +325,12 @@ async function createGame() {
           <input v-model="code" class="field code" maxlength="12" autocapitalize="characters" placeholder="代碼，例如 XMAS" aria-label="遊戲代碼" />
           <button class="btn" type="submit" :disabled="busy || !questions.length">建立場次</button>
         </form>
-        <p class="hint muted">建立時會依目前題庫的順序出題（共 {{ questions.length }} 題）。代碼 2～12 個英文字母或數字。</p>
+        <p class="hint muted">建立時會依目前題庫的順序出題（共 {{ questions.length - practiceCount }} 題<template v-if="practiceCount">，另有 {{ practiceCount }} 題練習題先出</template>）。代碼 2～12 個英文字母或數字。</p>
         <p class="err" role="alert">{{ gameErr }}</p>
         <ul v-if="activeGames.length || pastGames.length" class="games">
           <li v-for="g in [...activeGames, ...pastGames]" :key="g.id">
             <b class="gcode">{{ g.code }}</b>
-            <span class="muted">{{ STATUS_TEXT[g.status] }}<template v-if="g.qIndex >= 0 && g.status !== 'finished'">（第 {{ g.qIndex + 1 }}/{{ g.qTotal }} 題）</template></span>
+            <span class="muted">{{ STATUS_TEXT[g.status] }}<template v-if="g.qIndex >= 0 && g.status !== 'finished'">（{{ questionLabel(g) }}）</template></span>
             <RouterLink v-if="g.status !== 'finished'" class="btn ghost small" :to="{ name: 'host-game', params: { id: g.id } }">開啟主持畫面</RouterLink>
             <template v-else>
               <RouterLink class="small" :to="{ name: 'host-game', params: { id: g.id } }">看排名</RouterLink>
@@ -366,7 +368,7 @@ async function createGame() {
         <ol class="questions">
           <li v-for="(q, i) in questions" :key="q.id">
             <div class="q">
-              <b>{{ i + 1 }}. {{ q.prompt }}</b>
+              <b><span v-if="q.practice" class="ptag">練習</span>{{ q.practice ? '' : `${i + 1 - practiceCount}. ` }}{{ q.prompt }}</b>
               <span class="muted">
                 <template v-for="(c, j) in q.choices" :key="j">
                   <span :class="{ right: j === q.answer }">{{ 'ABCD'[j] }}. {{ c }}</span>{{ ' ' }}
@@ -375,8 +377,8 @@ async function createGame() {
               </span>
             </div>
             <div class="ops">
-              <button class="btn ghost small" type="button" :disabled="i === 0" aria-label="上移" @click="move(i, -1)">↑</button>
-              <button class="btn ghost small" type="button" :disabled="i === questions.length - 1" aria-label="下移" @click="move(i, 1)">↓</button>
+              <button class="btn ghost small" type="button" :disabled="questions[i - 1]?.practice !== q.practice" aria-label="上移" @click="move(i, -1)">↑</button>
+              <button class="btn ghost small" type="button" :disabled="questions[i + 1]?.practice !== q.practice" aria-label="下移" @click="move(i, 1)">↓</button>
               <button class="btn ghost small" type="button" @click="edit(q)">編輯</button>
               <button class="btn ghost small" type="button" @click="remove(q)">刪除</button>
             </div>
@@ -409,6 +411,7 @@ async function createGame() {
             </div>
             <button v-if="editing.kind === 'choice' && editing.choices.length < 4" type="button" class="btn ghost small" @click="editing.choices.push('')">+ 選項</button>
           </fieldset>
+          <label class="inline check"><input v-model="editing.practice" type="checkbox" />練習題（排在最前面出題、不計分，讓大家先熟悉操作）</label>
           <label class="inline">作答秒數<input v-model.number="editing.seconds" class="field sec" type="number" min="5" max="120" /></label>
           <p class="err" role="alert">{{ formErr }}</p>
           <div class="row">
@@ -619,6 +622,18 @@ async function createGame() {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.editor label.check {
+  gap: 8px;
+}
+.ptag {
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--green-lo);
+  border-radius: 2px;
+  color: var(--green-lo);
+  font-size: 13px;
+  font-weight: normal;
 }
 .sec {
   width: 5em;
