@@ -48,7 +48,8 @@ const multi = () => (props.cols ?? 1) > 1
   gap: 6px 12px;
 }
 .board.multi li {
-  padding: 2px 10px;
+  /* 右邊多留空間，分數不會被框角擋到 */
+  padding: 2px 20px 2px 10px;
   gap: 8px;
 }
 .board.multi canvas {
