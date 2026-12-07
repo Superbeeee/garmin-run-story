@@ -2,7 +2,8 @@
  * 主持畫面的聖誕背景音樂：用 Web Audio 即時合成 8-bit 風格的傳統聖誕歌（公有領域曲目），不需要音檔。
  *   - race：Jingle Bells，快節奏加鼓與雪橇鈴鐺，障礙賽用
  *   - quiz：Deck the Halls，比較慢、音量小，搶答時不吵
- *   - draw：Silent Night，慢板 6/8、像音樂盒，抽禮物用；拉桿抽籤時會自動調小聲
+ *   - draw：播放音檔 public/audio/snowbound-cartridge.mp3（抽禮物用）；讀不到檔案時改播合成的 Silent Night。
+ *     拉桿抽籤時會自動調小聲
  * 瀏覽器要求使用者操作後才能出聲：AudioContext 還沒啟動時，等第一次點擊或按鍵再開始。
  */
 import { readJson, writeJson } from './storage'
@@ -265,15 +266,66 @@ function beatPattern(beats: number) {
 }
 
 /** 開始播放某首（已在播同一首就不動） */
+/** 用音檔播放的曲目與音量（音檔通常很大聲，調到跟合成的曲子差不多） */
+const FILES: Partial<Record<BgmTrack, { url: string; vol: number }>> = {
+  draw: { url: '/audio/snowbound-cartridge.mp3', vol: 0.35 },
+}
+const decoded = new Map<string, Promise<AudioBuffer>>()
+let fileSrc: AudioBufferSourceNode | null = null
+/** 每次開始播放加一，讓還在下載中的舊請求不要開始播 */
+let playId = 0
+
+function startFile(c: AudioContext, track: BgmTrack, file: { url: string; vol: number }) {
+  const id = ++playId
+  current = track
+  if (!decoded.has(file.url)) {
+    decoded.set(
+      file.url,
+      fetch(file.url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((b) => c.decodeAudioData(b)),
+    )
+  }
+  decoded.get(file.url)!.then(
+    (buffer) => {
+      if (id !== playId || !master) return
+      const src = c.createBufferSource()
+      const g = c.createGain()
+      src.buffer = buffer
+      src.loop = true
+      g.gain.value = file.vol
+      src.connect(g).connect(master)
+      // AudioContext 還沒啟動時，start 會等到第一次點擊後才真的出聲
+      src.start()
+      fileSrc = src
+    },
+    () => {
+      // 音檔讀不到就改播合成的版本
+      decoded.delete(file.url)
+      if (id === playId) startSynth(c, track)
+    },
+  )
+}
+
 export function startBgm(track: BgmTrack) {
-  if (current === track && timer) return
+  if (current === track && (timer || fileSrc)) return
   stopBgm()
   const c = audio()
   if (!c) return
-  const song = SONGS[track]
-  current = track
   // 上一頁可能還在調小聲的狀態
   if (duck) duck.gain.value = 1
+  if (c.state !== 'running') {
+    resumeOnGesture()
+    void c.resume().catch(() => {})
+  }
+  const file = FILES[track]
+  if (file) startFile(c, track, file)
+  else startSynth(c, track)
+}
+
+function startSynth(c: AudioContext, track: BgmTrack) {
+  const song = SONGS[track]
+  current = track
   legato = song.legato ?? 0.85
   events = [
     ...song.lead.map(([beat, n, beats]) => ({ beat, f: freq(n), beats, type: song.leadType, vol: song.leadVol })),
@@ -289,10 +341,6 @@ export function startBgm(track: BgmTrack) {
     if (loopStart < 0 && c.state === 'running') loopStart = c.currentTime + 0.1
     if (loopStart >= 0) tick()
   }
-  if (c.state !== 'running') {
-    resumeOnGesture()
-    void c.resume().catch(() => {})
-  }
   timer = window.setInterval(begin, 100)
   begin()
 }
@@ -301,6 +349,13 @@ export function stopBgm() {
   clearInterval(timer)
   timer = 0
   current = null
+  playId++
+  try {
+    fileSrc?.stop()
+  } catch {
+    /* 還沒開始播 */
+  }
+  fileSrc = null
 }
 
 /** 靜音：淡出／淡入，設定記在這台電腦上 */
