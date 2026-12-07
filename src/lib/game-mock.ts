@@ -18,12 +18,14 @@ const joinedKey = (gameId: string, playerId: string) => `${PREFIX}joined:${gameI
 const answerKey = (gameId: string, playerId: string) => `${PREFIX}answer:${gameId}:${playerId}`
 const CHANNEL = 'xmas-runner:mock-game'
 
-interface GameRow extends Omit<GameState, 'qTotal' | 'practiceCount'> {
-  /** 舊的模擬資料沒有這個欄位 */
+interface GameRow extends Omit<GameState, 'qTotal' | 'practiceCount' | 'qPoints' | 'totalPoints'> {
+  /** 舊的模擬資料沒有這幾個欄位 */
   practiceCount?: number
+  qPoints?: number | null
+  totalPoints?: number
   questionIds: string[]
-  /** 已公布的答案與公布時間（依題號），計分用 */
-  revealed: { answer: number; at: number }[]
+  /** 已公布的答案、公布時間與這題分數（依題號），計分用 */
+  revealed: { answer: number; at: number; points?: number }[]
 }
 /** 玩家各題的作答：題號 → 選項與時間 */
 type Answers = Record<number, { choice: number; at: number }>
@@ -34,11 +36,17 @@ type Msg =
   | { type: 'act'; id: string; p: string; a: GameAction }
 
 const loadGames = () => readJson<{ v: number; list: GameRow[] }>(GAMES) ?? { v: 0, list: [] }
-const loadQuestions = () => (readJson<Question[]>(QUESTIONS) ?? []).map((q) => ({ ...q, practice: !!q.practice }))
+const loadQuestions = () => (readJson<Question[]>(QUESTIONS) ?? []).map((q) => ({ ...q, practice: !!q.practice, points: q.points ?? 1 }))
 /** 出題順序：練習題在前，再依 position */
 const byOrder = (a: Question, b: Question) => Number(b.practice) - Number(a.practice) || a.position - b.position
 const delay = () => new Promise((r) => setTimeout(r, 120))
-const toState = ({ questionIds, revealed: _, practiceCount, ...g }: GameRow): GameState => ({ ...g, qTotal: questionIds.length, practiceCount: practiceCount ?? 0 })
+const toState = ({ questionIds, revealed: _, practiceCount, qPoints, totalPoints, ...g }: GameRow): GameState => ({
+  ...g,
+  qTotal: questionIds.length,
+  practiceCount: practiceCount ?? 0,
+  qPoints: qPoints ?? null,
+  totalPoints: totalPoints ?? questionIds.length - (practiceCount ?? 0),
+})
 
 function joinedIds(gameId: string): { playerId: string; joinedAt: string }[] {
   const pre = `${PREFIX}joined:${gameId}:`
@@ -134,8 +142,11 @@ export function createMockGameApi(): GameApi {
         .map(({ playerId }) => {
           const p = all.get(playerId)!
           const answers = readJson<Answers>(answerKey(id, playerId)) ?? {}
-          // 只算正式題、公布前送出的答案
-          const score = (g?.revealed ?? []).filter((r, q) => r && q >= (g?.practiceCount ?? 0) && answers[q] && answers[q].at <= r.at && answers[q].choice === r.answer).length
+          // 只算正式題、公布前送出的答案；答對得這題的分數
+          const score = (g?.revealed ?? []).reduce(
+            (sum, r, q) => (r && q >= (g?.practiceCount ?? 0) && answers[q] && answers[q].at <= r.at && answers[q].choice === r.answer ? sum + (r.points ?? 1) : sum),
+            0,
+          )
           return { id: p.id, name: p.name, avatar: p.avatar, score, rank: 0 }
         })
         .sort((a, b) => b.score - a.score)
@@ -221,6 +232,7 @@ export function createMockGameApi(): GameApi {
         status: 'waiting',
         questionIds: [...questions].sort(byOrder).map((q) => q.id),
         practiceCount,
+        totalPoints: questions.filter((q) => !q.practice).reduce((sum, q) => sum + q.points, 0),
         revealed: [],
         qIndex: -1,
         prompt: null,
@@ -243,7 +255,7 @@ export function createMockGameApi(): GameApi {
         }
         const q = questions.find((x) => x.id === g.questionIds[g.qIndex + 1])
         if (!q) throw new ApiError('question_missing')
-        Object.assign(g, { status: 'question', qIndex: g.qIndex + 1, prompt: q.prompt, choices: q.choices, endsAt: Date.now() + q.seconds * 1000, answer: null })
+        Object.assign(g, { status: 'question', qIndex: g.qIndex + 1, prompt: q.prompt, choices: q.choices, endsAt: Date.now() + q.seconds * 1000, answer: null, qPoints: q.points })
       })
     },
     async reveal(id) {
@@ -252,7 +264,7 @@ export function createMockGameApi(): GameApi {
         const q = questions.find((x) => x.id === g.questionIds[g.qIndex])
         if (!q) throw new ApiError('question_missing')
         const now = Date.now()
-        g.revealed[g.qIndex] = { answer: q.answer, at: now }
+        g.revealed[g.qIndex] = { answer: q.answer, at: now, points: g.qPoints ?? q.points }
         Object.assign(g, { status: 'reveal', answer: q.answer, endsAt: Math.min(g.endsAt ?? now, now) })
       })
     },

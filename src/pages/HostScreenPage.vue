@@ -9,7 +9,7 @@ import QuizArena from '../components/QuizArena.vue'
 import { useCountdown } from '../composables/useCountdown'
 import { useWakeLock } from '../composables/useWakeLock'
 import { ApiError, ERROR_TEXT } from '../lib/api'
-import { getGameApi, isPractice, questionLabel, scoredTotal, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
+import { getGameApi, isPractice, questionLabel, type GameApi, type GamePlayer, type GameState, type LeaderRow, type Pos } from '../lib/game'
 
 const props = defineProps<{ id: string }>()
 
@@ -185,7 +185,7 @@ function fullscreen() {
         <!-- 最終排名 -->
         <div v-if="game.status === 'finished'" class="final">
           <h1 class="title">最終排名</h1>
-          <LeaderBoard :rows="board" :total="scoredTotal(game)" :cols="board.length > 30 ? 3 : board.length > 10 ? 2 : 1" class="board" :class="{ wide: board.length > 10 }" />
+          <LeaderBoard :rows="board" :total="game.totalPoints" :cols="board.length > 30 ? 3 : board.length > 10 ? 2 : 1" class="board" :class="{ wide: board.length > 10 }" />
           <p v-if="!board.length" class="note">沒有人參加。</p>
         </div>
 
@@ -214,7 +214,7 @@ function fullscreen() {
               <span v-if="marks.size" class="muted-on-dark">（答對 {{ correctCount }} / {{ marks.size }} 人{{ isPractice(game) ? '，練習題不計分' : '' }}）</span>
             </p>
             <LeaderBoard v-if="isPractice(game)" :rows="practiceRows" :marks="marks" plain :cols="boardCols" class="mini" />
-            <LeaderBoard v-else :rows="board" :marks="marks" :total="game.qIndex + 1 - game.practiceCount" :cols="boardCols" class="mini" />
+            <LeaderBoard v-else :rows="board" :marks="marks" :cols="boardCols" class="mini" />
           </div>
         </template>
       </section>
