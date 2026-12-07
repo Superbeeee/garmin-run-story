@@ -323,7 +323,7 @@ async function createGame() {
         <span class="win-tag">搶答跑位 · 場次</span>
         <form class="row" novalidate @submit.prevent="createGame">
           <input v-model="code" class="field code" maxlength="12" autocapitalize="characters" placeholder="代碼，例如 XMAS" aria-label="遊戲代碼" />
-          <button class="btn" type="submit" :disabled="busy || !questions.length">建立場次</button>
+          <button class="btn" type="submit" :disabled="busy || questions.length === practiceCount">建立場次</button>
         </form>
         <p class="hint muted">建立時會依目前題庫的順序出題（共 {{ questions.length - practiceCount }} 題<template v-if="practiceCount">，另有 {{ practiceCount }} 題練習題先出</template>）。代碼 2～12 個英文字母或數字。</p>
         <p class="err" role="alert">{{ gameErr }}</p>

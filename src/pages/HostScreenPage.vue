@@ -58,17 +58,31 @@ async function refreshBoard() {
   board.value = await gapi.leaderboard(props.id).catch(() => board.value)
 }
 
+/** 公布時抓排名與這題每個人的對錯；失敗重試一次，再失敗就提示主持人 */
+async function loadMarks(qIndex: number, retry = true) {
+  if (!gapi) return
+  const still = () => game.value?.status === 'reveal' && game.value.qIndex === qIndex
+  try {
+    const [, results] = await Promise.all([refreshBoard(), gapi.questionResults(props.id, qIndex)])
+    if (!still()) return
+    marks.value = new Map(board.value.map((r) => [r.id, results.get(r.id) ?? false]))
+    err.value = ''
+  } catch (e) {
+    if (!still()) return
+    if (retry) {
+      await new Promise((r) => setTimeout(r, 1500))
+      if (still()) loadMarks(qIndex, false)
+    } else {
+      err.value = `讀不到這題的作答結果（${message(e)}），排名與下一題不受影響。`
+    }
+  }
+}
+
 function onState(g: GameState) {
   const prev = game.value
   game.value = g
-  if (g.status !== prev?.status && (g.status === 'reveal' || g.status === 'finished')) refreshBoard()
-  if (g.status === 'reveal' && (g.status !== prev?.status || g.qIndex !== prev?.qIndex)) {
-    Promise.all([refreshBoard(), gapi?.questionResults(props.id, g.qIndex)]).then(([, results]) => {
-      const cur = game.value
-      if (!results || cur?.status !== 'reveal' || cur.qIndex !== g.qIndex) return
-      marks.value = new Map(board.value.map((r) => [r.id, results.get(r.id) ?? false]))
-    }, () => {})
-  }
+  if (g.status === 'finished' && prev?.status !== 'finished') refreshBoard()
+  if (g.status === 'reveal' && (g.status !== prev?.status || g.qIndex !== prev?.qIndex)) loadMarks(g.qIndex)
   if (g.status !== 'reveal') marks.value = new Map()
 }
 
