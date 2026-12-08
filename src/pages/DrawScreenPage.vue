@@ -76,20 +76,37 @@ const roster = computed<RosterEntry[]>(() =>
     return p ? [{ name: p.name, config: p.avatar }] : []
   }),
 )
+/** 抽中的人有沒有印好的小卡（手動加入的名字沒有造型，或沒印卡的人都沒有） */
+const winnerCardNo = computed(() => {
+  const w = winner.value
+  return phase.value === 'win' && w?.avatar ? cardNo(w.name) : null
+})
+/** 先讓名字單獨亮相，時間到（或按空白鍵）才跳出小卡 */
+const cardReady = ref(false)
 /** 抽中有印卡的人才顯示；手動加入的名字（沒有造型）或沒印卡的人維持原本畫面 */
 const card = computed(() => {
   const w = winner.value
-  if (phase.value !== 'win' || !w?.avatar) return null
-  const no = cardNo(w.name)
-  if (!no) return null
+  const no = winnerCardNo.value
+  if (!w?.avatar || !no || !cardReady.value) return null
   const own = roster.value.find((r) => cardNo(r.name) === no)
   return { key: w.id, no, name: own?.name ?? w.name, config: own?.config ?? w.avatar }
 })
+/** 抽中後名字單獨亮相多久才跳出小卡 */
+const NAME_MS = 2800
 /** 卡片放大進場後，正面停多久再翻到背面 */
 const CARD_IN_MS = 800
 const CARD_FRONT_MS = 2500
 const flipped = ref(false)
 let flipTimer = 0
+let cardTimer = 0
+/** 跳出小卡，正面停一下後自動翻面 */
+function showCard() {
+  clearTimeout(cardTimer)
+  if (cardReady.value) return
+  cardReady.value = true
+  clearTimeout(flipTimer)
+  flipTimer = window.setTimeout(() => (flipped.value = true), CARD_IN_MS + CARD_FRONT_MS)
+}
 /**
  * 小卡與抽中資訊的位置，依舞台大小計算（全螢幕時舞台就是整個畫面）：
  * 卡片（設計尺寸 600×927）高度約佔 70%；抽中資訊往左移、小卡在右，兩塊一起置中。
@@ -125,6 +142,7 @@ watch(
 onBeforeUnmount(() => {
   stageObserver?.disconnect()
   clearTimeout(flipTimer)
+  clearTimeout(cardTimer)
 })
 
 onMounted(async () => {
@@ -227,6 +245,8 @@ async function pull() {
   busy.value = true
   err.value = ''
   clearTimeout(flipTimer)
+  clearTimeout(cardTimer)
+  cardReady.value = false
   lever.value = true
   sfxLever()
   // 抽籤時背景音樂調小，讓滾輪與鼓聲聽得清楚
@@ -260,8 +280,10 @@ async function win() {
   phase.value = 'win'
   busy.value = false
   flipped.value = false
+  cardReady.value = false
   clearTimeout(flipTimer)
-  flipTimer = window.setTimeout(() => (flipped.value = true), CARD_IN_MS + CARD_FRONT_MS)
+  clearTimeout(cardTimer)
+  cardTimer = window.setTimeout(showCard, NAME_MS)
   await refresh().catch(() => {})
   confetti.value?.burst()
   setTimeout(() => confetti.value?.burst(160), 700)
@@ -294,9 +316,14 @@ function fullscreen() {
   stageEl.value?.requestFullscreen?.().catch(() => {})
 }
 const FLIP_KEYS = [' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
-// 空白鍵或 Enter 也能拉桿（方便主持人用簡報筆）；小卡出來時，空白鍵與方向鍵改成翻面
+// 空白鍵或 Enter 也能拉桿（方便主持人用簡報筆）；名字亮相時按下去直接跳出小卡，小卡出來後改成翻面
 function onKey(e: KeyboardEvent) {
   if (e.target instanceof HTMLInputElement) return
+  if (winnerCardNo.value && !cardReady.value && [...FLIP_KEYS, 'Enter', 'PageDown'].includes(e.key)) {
+    e.preventDefault()
+    showCard()
+    return
+  }
   if (card.value && FLIP_KEYS.includes(e.key)) {
     e.preventDefault()
     clearTimeout(flipTimer)
@@ -369,7 +396,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 抽中有印卡的人：小卡從中央放大到右側，先秀正面，停一下再翻到背面 -->
+        <!-- 抽中有印卡的人：名字先亮相，再讓小卡從中央放大到右側，先秀正面，停一下再翻到背面 -->
         <div v-if="card" :key="card.key" class="reveal" :style="{ '--s': layout.s, '--from': `${layout.from}px`, left: `${layout.cx}px` }" aria-hidden="true">
           <div class="flipper" :class="{ flipped }">
             <RunnerCard class="face" :name="card.name" :config="card.config" :no="card.no" :total="CARD_TOTAL" side="front" :roster="roster" />
@@ -742,6 +769,10 @@ onBeforeUnmount(() => {
   left: 50%;
   top: 50%;
   width: min(92vw, 820px);
+  /* 小卡跳出時，名字框滑到左邊讓位 */
+  transition:
+    translate 0.7s cubic-bezier(0.2, 1, 0.3, 1),
+    width 0.7s cubic-bezier(0.2, 1, 0.3, 1);
   padding: 18px 24px 22px;
   transform: translate(-50%, -50%);
   text-align: center;
