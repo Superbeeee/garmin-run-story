@@ -41,6 +41,8 @@ const routes: RouteRecordRaw[] = [
 
 if (import.meta.env.DEV) {
   routes.unshift({ path: '/dev', name: 'dev', component: () => import('./pages/DevPage.vue') })
+  // 跑者小卡輸出頁：用無頭瀏覽器截圖 #card 輸出印刷用 PNG
+  routes.unshift({ path: '/card', name: 'card', component: () => import('./pages/CardPage.vue') })
 }
 
 export const router = createRouter({
