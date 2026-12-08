@@ -4,18 +4,20 @@
  * 按下拉桿時伺服器先決定抽中的人，畫面再用滾輪動畫慢慢停到那個人身上。
  * 抽中的人上台拿禮物後，按「抽下一位」接力，直到籤池抽完。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { DEFAULT_CONFIG } from '../avatar'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { DEFAULT_CONFIG, preloadAvatar } from '../avatar'
 import AvatarPortrait from '../components/AvatarPortrait.vue'
 import ConfettiLayer from '../components/ConfettiLayer.vue'
 import JumpingAvatar from '../components/JumpingAvatar.vue'
+import RunnerCard, { type RosterEntry } from '../components/RunnerCard.vue'
 import { useBgm } from '../composables/useBgm'
 import { useRafLoop } from '../composables/useRafLoop'
 import { useWakeLock } from '../composables/useWakeLock'
-import { ApiError, ERROR_TEXT } from '../lib/api'
+import { ApiError, ERROR_TEXT, getApi, type Player } from '../lib/api'
 import { getDrawApi, type DrawApi, type DrawEntry, type DrawResult } from '../lib/draw'
 import { getGameApi } from '../lib/game'
 import { duckBgm } from '../lib/bgm'
+import { CARD_NAMES, CARD_TOTAL, cardNo } from '../lib/runner-cards'
 import { isMuted, setMuted, sfxDrum, sfxFanfare, sfxFinale, sfxLever, sfxTick } from '../lib/sfx'
 
 // 投影中螢幕不要自動休眠
@@ -50,8 +52,113 @@ function toResult(e: DrawEntry): DrawResult {
 const message = (e: unknown) => (e instanceof ApiError ? ERROR_TEXT[e.code] : ERROR_TEXT.network)
 
 async function refresh() {
-  if (api) pool.value = await api.pool()
+  if (!api) return
+  const [p] = await Promise.all([api.pool(), loadPlayers()])
+  pool.value = p
 }
+
+// ---------- 跑者小卡 ----------
+/** 報名名單（卡背大頭貼牆用最新的造型） */
+const players = shallowRef<Player[]>([])
+async function loadPlayers() {
+  try {
+    players.value = await (await getApi()).list()
+    // 先把圖載好，抽中時小卡馬上畫得出來
+    for (const p of players.value) preloadAvatar(p.avatar).catch(() => {})
+  } catch {
+    /* 讀不到名單只影響小卡，抽籤照常 */
+  }
+}
+/** 有印卡的 19 人，依編號排 */
+const roster = computed<RosterEntry[]>(() =>
+  CARD_NAMES.flatMap((_, i) => {
+    const p = players.value.find((pl) => cardNo(pl.name) === i + 1)
+    return p ? [{ name: p.name, config: p.avatar }] : []
+  }),
+)
+/** 抽中的人有沒有印好的小卡（手動加入的名字沒有造型，或沒印卡的人都沒有） */
+const winnerCardNo = computed(() => {
+  const w = winner.value
+  return phase.value === 'win' && w?.avatar ? cardNo(w.name) : null
+})
+/** 先讓名字單獨亮相，時間到（或按空白鍵）才跳出小卡 */
+const cardReady = ref(false)
+/** 抽中有印卡的人才顯示；手動加入的名字（沒有造型）或沒印卡的人維持原本畫面 */
+const card = computed(() => {
+  const w = winner.value
+  const no = winnerCardNo.value
+  if (!w?.avatar || !no || !cardReady.value) return null
+  const own = roster.value.find((r) => cardNo(r.name) === no)
+  return { key: w.id, no, name: own?.name ?? w.name, config: own?.config ?? w.avatar }
+})
+/** 抽中後名字單獨亮相多久才跳出小卡 */
+const NAME_MS = 2800
+/** 卡片放大進場後，正面停多久再翻到背面 */
+/** 進場：放大的同時高速旋轉，越轉越慢停在正面（與 CSS 的 card-spin 一致） */
+const CARD_IN_MS = 2200
+const CARD_FRONT_MS = 2500
+/** 之後每隔多久自動翻面一次（正反面輪流展示） */
+const CARD_FLIP_EVERY_MS = 4500
+/** 手動翻面後，停多久才恢復自動翻面 */
+const CARD_MANUAL_PAUSE_MS = 8000
+/** 卡片目前的旋轉角度：每次翻面都往同一個方向多轉半圈 */
+const angle = ref(0)
+/** 現在是不是背面朝前 */
+const flipped = computed(() => Math.round(angle.value / 180) % 2 === 1)
+let flipTimer = 0
+let cardTimer = 0
+/** 跳出小卡，正面停一下後自動翻面 */
+function showCard() {
+  clearTimeout(cardTimer)
+  if (cardReady.value) return
+  cardReady.value = true
+  autoFlip(CARD_IN_MS + CARD_FRONT_MS)
+}
+/** delay 毫秒後翻面，之後每隔 CARD_FLIP_EVERY_MS 再翻一次 */
+function autoFlip(delay: number) {
+  clearTimeout(flipTimer)
+  flipTimer = window.setTimeout(() => {
+    angle.value += 180
+    autoFlip(CARD_FLIP_EVERY_MS)
+  }, delay)
+}
+/**
+ * 小卡與抽中資訊的位置，依舞台大小計算（全螢幕時舞台就是整個畫面）：
+ * 卡片（設計尺寸 600×927）高度約佔 70%；抽中資訊往左移、小卡在右，兩塊一起置中。
+ * 不用 position: fixed：舞台在抽中時套到全站 .win 樣式（有 backdrop-filter），fixed 會改以舞台為準。
+ */
+const stageEl = ref<HTMLElement>()
+const layout = ref({ s: 1, cx: 0, from: 0, wx: 0, ww: 820 })
+function fitCard() {
+  const el = stageEl.value
+  if (!el) return
+  const W = el.clientWidth
+  const cardH = el.clientHeight * 0.7
+  const cardW = (cardH * 600) / 927
+  const gap = 40
+  const ww = Math.max(320, Math.min(820, W - cardW - gap - 48))
+  let left = (W - (ww + gap + cardW)) / 2
+  // 卡片不要蓋到上方的招牌：放得下的話整組右移，讓卡片從招牌右邊開始
+  const sign = el.querySelector<HTMLElement>('.marquee')
+  if (sign) left = Math.max(left, Math.min(W / 2 + sign.offsetWidth / 2 + 16 - ww - gap, W - 24 - cardW - ww - gap))
+  const xw = left + ww / 2
+  const xc = left + ww + gap + cardW / 2
+  layout.value = { s: cardH / 927, cx: xc, from: W / 2 - xc, wx: xw - W / 2, ww }
+}
+let stageObserver: ResizeObserver | null = null
+// 舞台在讀取完才出現；出現後跟著大小（含切換全螢幕）重新計算
+watch(
+  () => stageEl.value,
+  (el) => {
+    stageObserver?.disconnect()
+    if (el) (stageObserver = new ResizeObserver(fitCard)).observe(el)
+  },
+)
+onBeforeUnmount(() => {
+  stageObserver?.disconnect()
+  clearTimeout(flipTimer)
+  clearTimeout(cardTimer)
+})
 
 onMounted(async () => {
   try {
@@ -152,6 +259,9 @@ async function pull() {
   if (!api || busy.value || phase.value === 'spinning') return
   busy.value = true
   err.value = ''
+  clearTimeout(flipTimer)
+  clearTimeout(cardTimer)
+  cardReady.value = false
   lever.value = true
   sfxLever()
   // 抽籤時背景音樂調小，讓滾輪與鼓聲聽得清楚
@@ -184,6 +294,11 @@ async function pull() {
 async function win() {
   phase.value = 'win'
   busy.value = false
+  angle.value = 0
+  cardReady.value = false
+  clearTimeout(flipTimer)
+  clearTimeout(cardTimer)
+  cardTimer = window.setTimeout(showCard, NAME_MS)
   await refresh().catch(() => {})
   confetti.value?.burst()
   setTimeout(() => confetti.value?.burst(160), 700)
@@ -212,13 +327,25 @@ function toggleMute() {
   muted.value = !muted.value
   setMuted(muted.value)
 }
-const stageEl = ref<HTMLElement>()
 function fullscreen() {
   stageEl.value?.requestFullscreen?.().catch(() => {})
 }
-// 空白鍵或 Enter 也能拉桿（方便主持人用簡報筆）
+const FLIP_KEYS = [' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
+// 空白鍵或 Enter 也能拉桿（方便主持人用簡報筆）；名字亮相時按下去直接跳出小卡，小卡出來後改成翻面
 function onKey(e: KeyboardEvent) {
-  if ((e.key === ' ' || e.key === 'Enter' || e.key === 'PageDown') && !(e.target instanceof HTMLInputElement)) {
+  if (e.target instanceof HTMLInputElement) return
+  if (winnerCardNo.value && !cardReady.value && [...FLIP_KEYS, 'Enter', 'PageDown'].includes(e.key)) {
+    e.preventDefault()
+    showCard()
+    return
+  }
+  if (card.value && FLIP_KEYS.includes(e.key)) {
+    e.preventDefault()
+    angle.value += 180
+    autoFlip(CARD_MANUAL_PAUSE_MS)
+    return
+  }
+  if (e.key === ' ' || e.key === 'Enter' || e.key === 'PageDown') {
     e.preventDefault()
     if (!finished.value) pull()
   }
@@ -276,11 +403,19 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- 抽中 -->
-          <div v-if="phase === 'win' && winner" class="winner">
+          <div v-if="phase === 'win' && winner" class="winner" :style="card ? { translate: `${layout.wx}px 0`, width: `${layout.ww}px` } : undefined">
             <p class="order">第 {{ winner.order }} 位</p>
             <JumpingAvatar class="hero" :config="winner.avatar" celebrate />
             <h1 class="wname">{{ winner.name }}</h1>
             <p class="call">{{ finished ? '最後一位！全部抽完了，聖誕快樂！' : '請上台抽禮物！' }}</p>
+          </div>
+        </div>
+
+        <!-- 抽中有印卡的人：名字先亮相，再讓小卡從中央放大到右側，先秀正面，之後正反面輪流翻 -->
+        <div v-if="card" :key="card.key" class="reveal" :style="{ '--s': layout.s, '--from': `${layout.from}px`, left: `${layout.cx}px` }" aria-hidden="true">
+          <div class="flipper" :style="{ transform: `rotateY(${angle}deg)` }" :data-side="flipped ? 'back' : 'front'">
+            <RunnerCard class="face" :name="card.name" :config="card.config" :no="card.no" :total="CARD_TOTAL" side="front" :roster="roster" />
+            <RunnerCard class="face rear" :name="card.name" :config="card.config" :no="card.no" :total="CARD_TOTAL" side="back" :roster="roster" />
           </div>
         </div>
 
@@ -649,6 +784,10 @@ onBeforeUnmount(() => {
   left: 50%;
   top: 50%;
   width: min(92vw, 820px);
+  /* 小卡跳出時，名字框滑到左邊讓位 */
+  transition:
+    translate 0.7s cubic-bezier(0.2, 1, 0.3, 1),
+    width 0.7s cubic-bezier(0.2, 1, 0.3, 1);
   padding: 18px 24px 22px;
   transform: translate(-50%, -50%);
   text-align: center;
@@ -701,6 +840,57 @@ onBeforeUnmount(() => {
 .call {
   margin: 12px 0 0;
   font-size: clamp(20px, 2.4vw, 32px);
+}
+/* ---------- 跑者小卡（位置由 fitCard 計算） ---------- */
+.reveal {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  width: 600px;
+  height: 927px;
+  margin: -463.5px 0 0 -300px;
+  transform: scale(var(--s));
+  perspective: 2400px;
+  pointer-events: none;
+  animation: card-in 0.9s cubic-bezier(0.2, 1.25, 0.4, 1) both;
+}
+/* 從舞台正中央小小的放大淡入，再滑到右側定位 */
+@keyframes card-in {
+  from {
+    transform: translateX(var(--from)) scale(calc(var(--s) * 0.15));
+    opacity: 0;
+  }
+  to {
+    transform: scale(var(--s));
+    opacity: 1;
+  }
+}
+.flipper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.9s cubic-bezier(0.45, 0.05, 0.25, 1);
+  /* 只用 backwards：動畫結束後交回 inline 的 rotateY(angle)，翻面才轉得動 */
+  animation: card-spin 2.2s cubic-bezier(0.12, 0.7, 0.18, 1) backwards;
+}
+/* 進場高速旋轉五圈，越轉越慢，最後停在正面（方向與之後的翻面相同） */
+@keyframes card-spin {
+  from {
+    transform: rotateY(-1800deg);
+  }
+  to {
+    transform: rotateY(0deg);
+  }
+}
+.flipper > .face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flipper > .rear {
+  transform: rotateY(180deg);
 }
 
 /* ---------- 下方 ---------- */
@@ -796,7 +986,12 @@ onBeforeUnmount(() => {
   .rays,
   .bulbs i,
   .star,
-  .wname {
+  .wname,
+  .reveal {
+    animation: none;
+  }
+  .flipper {
+    transition: none;
     animation: none;
   }
 }
