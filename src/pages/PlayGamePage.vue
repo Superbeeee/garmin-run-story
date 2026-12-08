@@ -297,7 +297,7 @@ const result = computed(() => {
 
       <template v-else>
         <div class="win prompt" aria-live="polite">
-          <p v-if="game.status === 'waiting'">等待主持人開始<span class="cursor">…</span><br /><small>先練習移動吧！</small></p>
+          <p v-if="game.status === 'waiting'">等待主持人開始<span class="cursor">…</span><br /><small>出題後把角色移到你選的答案區，時間到時站在哪一區就是你的答案。先練習移動吧！</small></p>
           <p v-else>{{ game.prompt }}</p>
         </div>
 

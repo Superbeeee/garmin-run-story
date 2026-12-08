@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 活動專區：輸入主持人公布的代碼加入遊戲（搶答跑位、障礙賽或狂點衝刺，依代碼自動判斷） */
+/** 活動專區：輸入主持人公布的代碼加入遊戲（依代碼自動判斷是哪個遊戲）。這裡不列出遊戲名稱與玩法，避免活動前劇透 */
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, ERROR_TEXT } from '../lib/api'
@@ -45,9 +45,7 @@ async function join() {
     <p class="kicker">★ 活動專區 ★</p>
     <h1 class="title">加入遊戲</h1>
     <div class="win dialog">
-      <p><b>搶答跑位</b>：主持人出題後，按住方向鍵把角色移到你選的答案區，時間到時站在哪一區就是你的答案。</p>
-      <p><b>障礙賽</b>：角色會自動往前跑，點螢幕跳過障礙，撞到會跌倒停一下。越貼近障礙起跳，落地後加速越多，最快到終點的人獲勝！</p>
-      <p><b>狂點衝刺</b>：GO 之後狂點螢幕中間的光球，點滿 120 下就衝線，點得夠快會進入狂熱模式！</p>
+      <p>活動開始時主持人會公布代碼，輸入後就能加入遊戲。</p>
     </div>
     <form class="win panel" novalidate @submit.prevent="join">
       <label for="code">▶ 遊戲代碼</label>
@@ -94,13 +92,6 @@ async function join() {
 }
 .dialog p {
   margin: 0;
-}
-.dialog p + p {
-  margin-top: 10px;
-}
-.dialog b {
-  font-weight: normal;
-  color: var(--gold-lo);
 }
 .panel {
   margin-top: 22px;
