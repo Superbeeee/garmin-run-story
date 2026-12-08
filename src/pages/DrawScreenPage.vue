@@ -94,13 +94,17 @@ const card = computed(() => {
 /** 抽中後名字單獨亮相多久才跳出小卡 */
 const NAME_MS = 2800
 /** 卡片放大進場後，正面停多久再翻到背面 */
-const CARD_IN_MS = 800
+/** 進場：放大的同時高速旋轉，越轉越慢停在正面（與 CSS 的 card-spin 一致） */
+const CARD_IN_MS = 2200
 const CARD_FRONT_MS = 2500
 /** 之後每隔多久自動翻面一次（正反面輪流展示） */
 const CARD_FLIP_EVERY_MS = 4500
 /** 手動翻面後，停多久才恢復自動翻面 */
 const CARD_MANUAL_PAUSE_MS = 8000
-const flipped = ref(false)
+/** 卡片目前的旋轉角度：每次翻面都往同一個方向多轉半圈 */
+const angle = ref(0)
+/** 現在是不是背面朝前 */
+const flipped = computed(() => Math.round(angle.value / 180) % 2 === 1)
 let flipTimer = 0
 let cardTimer = 0
 /** 跳出小卡，正面停一下後自動翻面 */
@@ -114,7 +118,7 @@ function showCard() {
 function autoFlip(delay: number) {
   clearTimeout(flipTimer)
   flipTimer = window.setTimeout(() => {
-    flipped.value = !flipped.value
+    angle.value += 180
     autoFlip(CARD_FLIP_EVERY_MS)
   }, delay)
 }
@@ -290,7 +294,7 @@ async function pull() {
 async function win() {
   phase.value = 'win'
   busy.value = false
-  flipped.value = false
+  angle.value = 0
   cardReady.value = false
   clearTimeout(flipTimer)
   clearTimeout(cardTimer)
@@ -337,7 +341,7 @@ function onKey(e: KeyboardEvent) {
   }
   if (card.value && FLIP_KEYS.includes(e.key)) {
     e.preventDefault()
-    flipped.value = !flipped.value
+    angle.value += 180
     autoFlip(CARD_MANUAL_PAUSE_MS)
     return
   }
@@ -409,7 +413,7 @@ onBeforeUnmount(() => {
 
         <!-- 抽中有印卡的人：名字先亮相，再讓小卡從中央放大到右側，先秀正面，之後正反面輪流翻 -->
         <div v-if="card" :key="card.key" class="reveal" :style="{ '--s': layout.s, '--from': `${layout.from}px`, left: `${layout.cx}px` }" aria-hidden="true">
-          <div class="flipper" :class="{ flipped }">
+          <div class="flipper" :style="{ transform: `rotateY(${angle}deg)` }" :data-side="flipped ? 'back' : 'front'">
             <RunnerCard class="face" :name="card.name" :config="card.config" :no="card.no" :total="CARD_TOTAL" side="front" :roster="roster" />
             <RunnerCard class="face rear" :name="card.name" :config="card.config" :no="card.no" :total="CARD_TOTAL" side="back" :roster="roster" />
           </div>
@@ -848,7 +852,7 @@ onBeforeUnmount(() => {
   transform: scale(var(--s));
   perspective: 2400px;
   pointer-events: none;
-  animation: card-in 0.8s cubic-bezier(0.2, 1.25, 0.4, 1) both;
+  animation: card-in 0.9s cubic-bezier(0.2, 1.25, 0.4, 1) both;
 }
 /* 從舞台正中央小小的放大淡入，再滑到右側定位 */
 @keyframes card-in {
@@ -867,9 +871,17 @@ onBeforeUnmount(() => {
   height: 100%;
   transform-style: preserve-3d;
   transition: transform 0.9s cubic-bezier(0.45, 0.05, 0.25, 1);
+  /* 只用 backwards：動畫結束後交回 inline 的 rotateY(angle)，翻面才轉得動 */
+  animation: card-spin 2.2s cubic-bezier(0.12, 0.7, 0.18, 1) backwards;
 }
-.flipper.flipped {
-  transform: rotateY(180deg);
+/* 進場高速旋轉五圈，越轉越慢，最後停在正面（方向與之後的翻面相同） */
+@keyframes card-spin {
+  from {
+    transform: rotateY(-1800deg);
+  }
+  to {
+    transform: rotateY(0deg);
+  }
 }
 .flipper > .face {
   position: absolute;
@@ -980,6 +992,7 @@ onBeforeUnmount(() => {
   }
   .flipper {
     transition: none;
+    animation: none;
   }
 }
 </style>
