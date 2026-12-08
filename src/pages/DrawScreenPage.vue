@@ -96,6 +96,10 @@ const NAME_MS = 2800
 /** 卡片放大進場後，正面停多久再翻到背面 */
 const CARD_IN_MS = 800
 const CARD_FRONT_MS = 2500
+/** 之後每隔多久自動翻面一次（正反面輪流展示） */
+const CARD_FLIP_EVERY_MS = 4500
+/** 手動翻面後，停多久才恢復自動翻面 */
+const CARD_MANUAL_PAUSE_MS = 8000
 const flipped = ref(false)
 let flipTimer = 0
 let cardTimer = 0
@@ -104,8 +108,15 @@ function showCard() {
   clearTimeout(cardTimer)
   if (cardReady.value) return
   cardReady.value = true
+  autoFlip(CARD_IN_MS + CARD_FRONT_MS)
+}
+/** delay 毫秒後翻面，之後每隔 CARD_FLIP_EVERY_MS 再翻一次 */
+function autoFlip(delay: number) {
   clearTimeout(flipTimer)
-  flipTimer = window.setTimeout(() => (flipped.value = true), CARD_IN_MS + CARD_FRONT_MS)
+  flipTimer = window.setTimeout(() => {
+    flipped.value = !flipped.value
+    autoFlip(CARD_FLIP_EVERY_MS)
+  }, delay)
 }
 /**
  * 小卡與抽中資訊的位置，依舞台大小計算（全螢幕時舞台就是整個畫面）：
@@ -326,8 +337,8 @@ function onKey(e: KeyboardEvent) {
   }
   if (card.value && FLIP_KEYS.includes(e.key)) {
     e.preventDefault()
-    clearTimeout(flipTimer)
     flipped.value = !flipped.value
+    autoFlip(CARD_MANUAL_PAUSE_MS)
     return
   }
   if (e.key === ' ' || e.key === 'Enter' || e.key === 'PageDown') {
@@ -396,7 +407,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 抽中有印卡的人：名字先亮相，再讓小卡從中央放大到右側，先秀正面，停一下再翻到背面 -->
+        <!-- 抽中有印卡的人：名字先亮相，再讓小卡從中央放大到右側，先秀正面，之後正反面輪流翻 -->
         <div v-if="card" :key="card.key" class="reveal" :style="{ '--s': layout.s, '--from': `${layout.from}px`, left: `${layout.cx}px` }" aria-hidden="true">
           <div class="flipper" :class="{ flipped }">
             <RunnerCard class="face" :name="card.name" :config="card.config" :no="card.no" :total="CARD_TOTAL" side="front" :roster="roster" />
